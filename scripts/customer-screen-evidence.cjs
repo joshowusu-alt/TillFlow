@@ -48,6 +48,8 @@ async function main() {
         const total=screen.locator('[data-customer-total]');
         await add();
         await expect(total).toHaveText('GH₵10.00');
+        // A real second scan must be outside the existing 300ms duplicate-scan guard.
+        await page.waitForTimeout(350);
         await add();
         await expect(total).toHaveText('GH₵20.00');
         for(const [width,height] of [[800,480],[1024,600],[1280,800],[1920,1080]]){
@@ -68,16 +70,22 @@ async function main() {
         await expect(total).toHaveText('GH₵20.00');
         await page.getByRole('button',{name:'Remove Customer screen rice',exact:true}).click();
         await expect(screen.getByText('Welcome',{exact:true})).toBeVisible();
-        await add();
-        await expect(total).toHaveText('GH₵10.00');
-        await page.locator('#pos-cash-tendered').fill('20');
-        await page.getByRole('button',{name:/Complete (Cash )?Sale/i}).first().click();
-        await expect(screen.getByText('Thank you',{exact:true})).toBeVisible({timeout:30000});
-        await expect(total).toHaveText('GH₵10.00');
-        if(mode==='TOTAL_ONLY') assert.equal(await screen.getByText('Change due',{exact:true}).count(),0);
-        else { await expect(screen.getByText('Change due',{exact:true})).toBeVisible(); await expect(screen.getByText('Amount paid',{exact:true})).toBeVisible(); }
-        await screen.screenshot({path:`tmp/customer-screen/${mode}-thank-you.png`});
-        await expect(screen.getByText('Welcome',{exact:true})).toBeVisible({timeout:10000});
+        for(const [width,height] of [[800,480],[1024,600],[1280,800],[1920,1080]]){
+          await screen.setViewportSize({width,height});
+          await add();
+          await expect(total).toHaveText('GH₵10.00');
+          await page.locator('#pos-cash-tendered').fill('20');
+          await page.getByRole('button',{name:/Complete (Cash )?Sale/i}).first().click();
+          await expect(screen.getByText('Thank you',{exact:true})).toBeVisible({timeout:30000});
+          await expect(total).toHaveText('GH₵10.00');
+          if(mode==='TOTAL_ONLY') assert.equal(await screen.getByText('Change due',{exact:true}).count(),0);
+          else {
+            await expect(screen.getByText('Change due',{exact:true}).locator('..')).toContainText('GH₵10.00');
+            await expect(screen.getByText('Amount paid',{exact:true}).locator('..')).toContainText('GH₵20.00');
+          }
+          await screen.screenshot({path:`tmp/customer-screen/${mode}-thank-you-${width}x${height}.png`});
+          await expect(screen.getByText('Welcome',{exact:true})).toBeVisible({timeout:10000});
+        }
         console.log('PASS',mode,'live add/remove/discount/payment/idle and four viewport sizes');
       }finally{await context.close();}
     }

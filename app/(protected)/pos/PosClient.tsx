@@ -1359,7 +1359,7 @@ export default function PosClient({
       if (result.success) {
         const { receiptId, totalPence, transactionNumber } = result.data;
         if (customerScreenMode) setCustomerScreenThanks({
-          tillId, mode: customerScreenMode, snapshot: customerScreenSnapshot(customerScreenMode, { phase: 'thanks', total: totalPence, items: customerScreenItems, paid: totalPaid, change: changeDue }),
+          tillId, mode: customerScreenMode, snapshot: customerScreenSnapshot(customerScreenMode, { phase: 'thanks', total: totalPence, items: customerScreenItems, paid: totalPaid + changeDue, change: changeDue }),
         });
         const stockDecrements = buildOptimisticStockDecrements(saleSnapshot.cart, saleSnapshot.productOptions);
         setProductOptions((prev) => applyOptimisticStock(prev, stockDecrements));
@@ -1429,7 +1429,7 @@ export default function PosClient({
           });
           const stockDecrements = buildOptimisticStockDecrements(saleSnapshot.cart, saleSnapshot.productOptions);
           if (customerScreenMode) setCustomerScreenThanks({
-            tillId, mode: customerScreenMode, snapshot: customerScreenSnapshot(customerScreenMode, { phase: 'thanks', total: totalDue, items: customerScreenItems, paid: totalPaid, change: changeDue }),
+            tillId, mode: customerScreenMode, snapshot: customerScreenSnapshot(customerScreenMode, { phase: 'thanks', total: totalDue, items: customerScreenItems, paid: totalPaid + changeDue, change: changeDue }),
           });
           setProductOptions((prev) => applyOptimisticStock(prev, stockDecrements));
           resetActiveSale({ resetPaymentStatus: true, playSuccessTone: true });
