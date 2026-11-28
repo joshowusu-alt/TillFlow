@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({ cash: vi.fn(), ar: vi.fn(), ap: vi.fn(), till:
 vi.mock('next/navigation', () => ({ usePathname: () => '/settings', useRouter: () => ({ refresh: mocks.refresh }) }));
 vi.mock('@/app/actions/opening-balances', () => ({ saveCashBankOpeningBalances: mocks.cash, saveOpeningAR: mocks.ar, saveOpeningAP: mocks.ap }));
 vi.mock('@/app/actions/settings', () => ({ updateBusinessAction: vi.fn(), createTillAction: mocks.till, deactivateTillAction: mocks.deactivate }));
+vi.mock('@/app/actions/customer-screen', () => ({ saveCustomerScreenAction: vi.fn() }));
 vi.mock('@/app/actions/help-request', () => ({ submitMerchantHelpRequestAction: mocks.help }));
 vi.mock('@/app/actions/notifications', () => ({ sendEodSummaryAction: mocks.send, retryNotificationAction: mocks.retry, markNotificationSentAction: mocks.mark }));
 vi.mock('@/lib/auth', () => ({ requireBusiness: vi.fn() }));
