@@ -356,8 +356,8 @@ export default async function SalesBySupplierPage(
             {report.rows.map(row => (
               <SupplierSaleCard key={row.supplierId} name={row.supplierName} href={`/suppliers/${row.supplierId}`}
                 sales={row.totalRevenuePence > 0 ? formatMoney(row.totalRevenuePence, business.currency) : '—'} netSales={row.netRevenuePence} currency={business.currency}
-                action={<Link href={reportHref({ period: periodInputValue, from: fromInputValue, to: toInputValue, supplierId: row.supplierId })}
-                  className="inline-flex min-h-11 items-center text-sm font-semibold text-accent underline underline-offset-2" aria-label={`View products for ${row.supplierName}`}>View products</Link>}>
+                action={<a href={reportHref({ period: periodInputValue, from: fromInputValue, to: toInputValue, supplierId: row.supplierId })}
+                  className="inline-flex min-h-11 items-center text-sm font-semibold text-accent underline underline-offset-2" aria-label={`View products for ${row.supplierName}`}>View products</a>}>
                 <Figure label="Linked products" value={row.linkedProductCount}/>
                 <Figure label="Items sold" value={row.totalQtyBase > 0 ? row.totalQtyBase.toLocaleString() : '—'}/>
                 <Figure label="Number of sales" value={row.totalSalesCount > 0 ? row.totalSalesCount.toLocaleString() : '—'}/>

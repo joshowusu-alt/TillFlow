@@ -54,13 +54,16 @@ async function candidateRows(page){
   ]));
 }
 async function csvFromDownload(page){
-  const [response]=await Promise.all([
+  const [response,download]=await Promise.all([
     page.waitForResponse(r=>new URL(r.url()).pathname==='/reports/sales-by-supplier/export'),
+    page.waitForEvent('download'),
     page.getByRole('button',{name:'Download CSV',exact:true}).click(),
   ]);
   assert.ok(response.ok(),`export status ${response.status()}`);
   assert.match(response.headers()['content-type']||'',/text\/csv/,'expected an authenticated CSV download');
   assert.match(response.headers()['content-disposition']||'',/attachment/);
+  assert.equal(await download.failure(),null);
+  await page.getByRole('button',{name:'Download CSV',exact:true}).waitFor();
   return response.text();
 }
 async function checkGeometry(page,width){
@@ -125,7 +128,10 @@ async function main(){
         const first=page.locator('[data-supplier-sale-row]').first();
         await first.locator('summary').click();
         await checkGeometry(page,width);
-        await first.getByRole('link',{name:/View products/}).click();
+        const drill=first.getByRole('link',{name:/View products/});
+        const target=await drill.getAttribute('href');
+        assert.ok(target.includes('supplierId=')&&target.includes('from=2026-11-01')&&target.includes('to=2026-11-28'));
+        await Promise.all([page.waitForURL(url=>url.pathname==='/reports/sales-by-supplier'&&url.searchParams.has('supplierId')),drill.click()]);
         await page.getByRole('heading',{name:'Linked products sold'}).waitFor();
         await checkGeometry(page,width);
         assert.equal(await page.locator('[data-supplier-sale-row]').count(),1);
