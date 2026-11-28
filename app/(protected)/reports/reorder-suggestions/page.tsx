@@ -322,6 +322,7 @@ export default async function ReorderSuggestionsPage(
           </div>
           <div>
             <label className="label">Sales from the last (days)</label>
+            <p className="mb-1 text-xs text-slate-600">Sales from the last {lookbackDays} days</p>
             <input name="days" type="number" min={7} max={90} className="input" defaultValue={lookbackDays} />
           </div>
           <div>

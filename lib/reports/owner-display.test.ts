@@ -7,6 +7,7 @@ describe('owner report presentation', () => {
     expect(momoStatusLabel('PART_PAID')).toBe('Part paid');
     expect(momoStatusLabel('VOID')).toBe('Cancelled');
     expect(momoStatusLabel('INTERNAL_CODE')).toBe('Not available');
+    expect(momoStatusLabel('constructor')).toBe('Not available');
   });
   it('formats calendar dates without timezone shifts', () => {
     expect(ownerDateRange('2026-11-22', '2026-11-28')).toBe('22–28 Nov 2026');

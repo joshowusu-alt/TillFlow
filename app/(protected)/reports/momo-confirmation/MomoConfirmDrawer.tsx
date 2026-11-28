@@ -172,7 +172,7 @@ export default function MomoConfirmDrawer({
             <dl className="grid grid-cols-1 gap-2 text-sm sm:grid-cols-2">
               <div>
                 <dt className="text-slate-500">Invoice</dt>
-                <dd className="font-medium">{selected.transactionNumber ?? selected.salesInvoiceId}</dd>
+                <dd className="font-medium">{selected.transactionNumber ?? 'Not recorded'}</dd>
               </div>
               <div>
                 <dt className="text-slate-500">Amount</dt>
@@ -218,7 +218,7 @@ export default function MomoConfirmDrawer({
               </div>
               <div>
                 <dt className="text-slate-500">Collection</dt>
-                <dd className="font-medium">{selected.collectionId || 'None'}</dd>
+                <dd className="font-medium">{selected.collectionId ? 'Linked to a collection' : 'None'}</dd>
               </div>
             </dl>
 

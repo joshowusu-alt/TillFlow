@@ -58,7 +58,21 @@ async function main() {
             await page.goto(`${base}/reports/${route}?storeId=${fixture.storeId}&from=${fixture.date}&to=${fixture.date}`);
             await page.getByRole('heading',{name:side==='before'?oldTitle:newTitle,exact:true}).waitFor();
             await page.screenshot({path:`${folder}/${route}-${side}-${width}.png`,fullPage:true});
-            const values = await page.locator('main').evaluate(el=>[...new Set((el.innerText.match(/(?:−|-)?GH₵[\d,.]+/g)||[]))].sort());
+            const values = await page.locator('main').evaluate((el,route)=>{
+              const text=el.innerText;
+              const money=[...new Set(text.match(/(?:−|-)?GH₵[\d,.]+/g)||[])].sort();
+              if(route==='reorder-suggestions'){
+                const row=[...el.querySelectorAll('tbody tr')].find(r=>r.textContent.includes('Synthetic rice'));
+                return {money,quantities:row?[...row.querySelectorAll('td')].slice(1,8).map(x=>x.textContent.trim()):null};
+              }
+              if(route==='expiring'){
+                const row=[...el.querySelectorAll('article')].find(r=>r.textContent.includes('Synthetic rice'));
+                return {money,quantities:row?[...row.querySelectorAll('dd')].map(x=>x.textContent.trim()):null,counts:text.match(/\d+ already expired · \d+ within 7 days · \d+ within 14 days/)?.[0]};
+              }
+              return {money};
+            },route);
+            if(route==='reorder-suggestions'||route==='expiring')assert.ok(values.quantities?.length, `${route}: missing synthetic stock row`);
+            else assert.ok(values.money.length,`${route}: missing synthetic monetary figures`);
             if(side==='before') compared[route]=values;
             else {
               assert.deepEqual(values,compared[route],`${route}: displayed money changed`);

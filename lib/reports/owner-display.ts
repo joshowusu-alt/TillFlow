@@ -5,7 +5,7 @@ const momoLabels: Record<string, string> = {
 };
 
 export function momoStatusLabel(code: string): string {
-  return momoLabels[code] ?? 'Not available';
+  return Object.prototype.hasOwnProperty.call(momoLabels, code) ? momoLabels[code] : 'Not available';
 }
 
 export function ownerDateRange(from: string, to: string): string {
