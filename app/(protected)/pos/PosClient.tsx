@@ -1183,7 +1183,12 @@ export default function PosClient({
   }, [cartFilled, tillId]);
   const displaySnapshot = customerScreenMode
     ? cartFilled
-      ? customerScreenSnapshot(customerScreenMode, { phase: 'sale', total: totalDue, items: customerScreenItems })
+      ? customerScreenSnapshot(customerScreenMode, {
+          phase: 'sale', total: totalDue, items: customerScreenItems,
+          ...(paymentStatus !== 'UNPAID' && hasMethod('CASH') && cashTendered.trim() !== ''
+            ? { paid: totalPaid, change: changeDue }
+            : {}),
+        })
       : customerScreenThanks?.tillId === tillId && customerScreenThanks.mode === customerScreenMode
         ? customerScreenThanks.snapshot
         : { phase: 'idle' as const }
@@ -1624,7 +1629,7 @@ export default function PosClient({
       issues.push({ tone: 'warning', message: 'Card, transfer, or MoMo cannot exceed the total due.' });
     }
     if (checkoutExtrasReady && !checkoutUnavailable && tills.length === 0) {
-      issues.push({ tone: 'warning', message: 'No tills are configured for this store.' });
+      issues.push({ tone: 'warning', message: 'No tills are configured for this branch.' });
     } else if (checkoutExtrasReady && !checkoutUnavailable && tills.length > 0 && !tillSelected) {
       issues.push({ tone: 'warning', message: openShiftTillIds.length > 0 ? 'Select an open till before recording sales.' : !online ? 'Open a till first — reconnect to do this.' : business.foodBusiness ? 'Open a till to take payment.' : 'Open a till shift before recording sales.' });
     } else if (checkoutExtrasReady && !checkoutUnavailable && !tillReady) {
@@ -2663,7 +2668,7 @@ export default function PosClient({
                   </div>
                 ) : tills.length === 0 ? (
                   <div className="mt-1 text-xs text-amber-800" data-checkout-state="empty">
-                    No tills are configured for this store
+                    No tills are configured for this branch
                   </div>
                 ) : (
                   <div

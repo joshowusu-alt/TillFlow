@@ -585,7 +585,7 @@ jobs:
 
   customer-screen-visual-evidence:
     name: customer-screen-visual-evidence
-    if: github.event_name == 'pull_request' && github.head_ref == 'remediation/customer-screen'
+    if: github.event_name == 'pull_request' && (github.head_ref == 'remediation/customer-screen' || github.head_ref == 'remediation/customer-screen-polish')
     needs: [build]
     runs-on: ubuntu-latest
     timeout-minutes: 20

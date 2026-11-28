@@ -11,7 +11,10 @@ export function CustomerScreenView({ name, logo, currency, mode, snapshot }: {
   useEffect(() => { if (list.current) list.current.scrollTop = list.current.scrollHeight; }, [snapshot.items]);
   const idle = snapshot.phase === 'idle';
   const showItems = !idle && mode === 'FULL_LIST';
-  const showPayment = snapshot.phase === 'thanks' && mode !== 'TOTAL_ONLY';
+  const showPayment = !idle && mode !== 'TOTAL_ONLY' && snapshot.paid !== undefined && snapshot.change !== undefined;
+  // During checkout, paid is the existing net applied amount; adding the already-computed
+  // change presents the tender received. Completed snapshots already contain gross tender.
+  const displayPaid = snapshot.phase === 'sale' ? (snapshot.paid ?? 0) + (snapshot.change ?? 0) : snapshot.paid;
   const money = (value: number | undefined) => formatMoney(value ?? 0, currency);
   return <main data-customer-screen className="fixed inset-0 z-[100] flex min-w-0 flex-col overflow-hidden bg-[#f8fbff] text-[#142343]" style={{ padding: 'clamp(12px, 2vw, 32px)' }}>
     <header className="flex shrink-0 items-center justify-center gap-3 border-b border-blue-100 pb-2">
@@ -35,7 +38,7 @@ export function CustomerScreenView({ name, logo, currency, mode, snapshot }: {
         <p className="font-semibold" style={{fontSize:'clamp(18px, 2.5vw, 38px)'}}>Total</p>
         <p data-customer-total className="break-words font-bold tabular-nums [overflow-wrap:anywhere]" style={{fontSize:showItems?'clamp(32px, 5vw, 84px)':'clamp(40px, 9vw, 150px)',lineHeight:1.15}}>{money(snapshot.total)}</p>
         {showPayment && <div className="grid grid-cols-2 gap-3" style={{fontSize:'clamp(17px, 2.5vw, 40px)'}}>
-          <div><p>Amount paid</p><strong className="break-words tabular-nums [overflow-wrap:anywhere]">{money(snapshot.paid)}</strong></div>
+          <div><p>Amount paid</p><strong className="break-words tabular-nums [overflow-wrap:anywhere]">{money(displayPaid)}</strong></div>
           <div><p>Change due</p><strong className="break-words tabular-nums [overflow-wrap:anywhere]">{money(snapshot.change)}</strong></div>
         </div>}
       </section>

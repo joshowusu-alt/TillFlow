@@ -1,10 +1,10 @@
 'use client';
 
-import { useId, useRef, useState } from 'react';
+import { useId, useRef, useState, type FormEvent } from 'react';
 import { isRedirectError } from 'next/dist/client/components/redirect-error';
 import { createTillAction, deactivateTillAction } from '@/app/actions/settings';
 import { saveCustomerScreenAction } from '@/app/actions/customer-screen';
-import { CUSTOMER_SCREEN_MODES, CUSTOMER_SCREEN_LABELS } from '@/lib/pos/customer-screen';
+import { CUSTOMER_SCREEN_MODES, CUSTOMER_SCREEN_LABELS, isCustomerScreenMode, type CustomerScreenMode } from '@/lib/pos/customer-screen';
 import { useRouter } from 'next/navigation';
 
 interface Till {
@@ -19,8 +19,61 @@ interface Till {
   } | null;
 }
 
-export default function TillManagement({ tills, storeId }: { tills: Till[]; storeId: string }) {
+function CustomerScreenSettings({ till, storeId, disabled }: { till: Till; storeId: string; disabled: boolean }) {
   const router = useRouter();
+  const [enabled, setEnabled] = useState(till.customerScreenEnabled ?? false);
+  const [mode, setMode] = useState<CustomerScreenMode>(isCustomerScreenMode(till.customerScreenMode) ? till.customerScreenMode : 'TOTAL_ONLY');
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState('');
+  const [error, setError] = useState('');
+  const inFlight = useRef(false);
+  const hintId = useId();
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (inFlight.current || disabled) return;
+    inFlight.current = true;
+    setSaving(true);
+    setError(''); setMessage('');
+    // Submit a single snapshot, including the mode even when its control is disabled.
+    const form = new FormData();
+    form.set('storeId', storeId);
+    form.set('tillId', till.id);
+    form.set('enabled', String(enabled));
+    form.set('mode', mode);
+    try {
+      const result = await saveCustomerScreenAction(form);
+      if (!result.success) setError(result.error);
+      else { setMessage('Saved'); router.refresh(); }
+    } catch { setError('Could not save customer screen. Please try again.'); }
+    finally { inFlight.current = false; setSaving(false); }
+  }
+
+  return <form className="min-w-0 space-y-2 rounded-lg border border-slate-200 p-3" onSubmit={save} aria-busy={saving}>
+    <div className="font-semibold">Customer screen</div>
+    <label className="block text-xs">Customer screen for {till.name}
+      <select className="input mt-1 w-full" name="enabled" value={String(enabled)} disabled={disabled || saving}
+        onChange={event => { setEnabled(event.target.value === 'true'); setMessage(''); setError(''); }}>
+        <option value="false">Off</option><option value="true">On</option>
+      </select>
+    </label>
+    <label className="block text-xs">What customers see
+      <select className="input mt-1 w-full disabled:opacity-50" name="mode" value={mode} disabled={disabled || saving || !enabled}
+        aria-describedby={!enabled ? hintId : undefined}
+        onChange={event => { if (isCustomerScreenMode(event.target.value)) setMode(event.target.value); setMessage(''); setError(''); }}>
+        {CUSTOMER_SCREEN_MODES.map(value => <option key={value} value={value}>{CUSTOMER_SCREEN_LABELS[value]}</option>)}
+      </select>
+    </label>
+    {!enabled && <p id={hintId} className="text-xs text-slate-500">Turn the customer screen on to choose this.</p>}
+    <div className="flex flex-wrap items-center gap-2">
+      <button type="submit" className="btn-secondary text-xs" disabled={disabled || saving}>{saving ? 'Saving…' : 'Save customer screen'}</button>
+      {message && <span role="status" className="text-xs text-emerald-700">{message}</span>}
+    </div>
+    {error && <p role="alert" className="text-xs text-red-600">{error}</p>}
+  </form>;
+}
+
+export default function TillManagement({ tills, storeId }: { tills: Till[]; storeId: string }) {
   const formRef = useRef<HTMLFormElement>(null);
   const [error, setError] = useState('');
   const [isPending, setPending] = useState(false);
@@ -59,7 +112,7 @@ export default function TillManagement({ tills, storeId }: { tills: Till[]; stor
     <div className="rounded-xl border border-black/10 bg-white/70 p-4">
       <div className="text-sm font-semibold">Till Management</div>
       <div className="mt-1 text-xs text-black/60">
-        Add or deactivate tills for this store. Each till can have only one open shift at a time.
+        Add or deactivate tills for this branch. Each till can have only one open shift at a time.
         Open and close shifts from Cash Management — this screen does not open a second shift.
       </div>
 
@@ -89,30 +142,7 @@ export default function TillManagement({ tills, storeId }: { tills: Till[]; stor
               >
                 {isPending && deactivatingId === till.id ? 'Removing…' : 'Deactivate'}
               </button>
-              <form className="min-w-0 space-y-2 rounded-lg border border-slate-200 p-3" action={async (form) => {
-                setError(''); setMessage(''); setPending(true);
-                try {
-                  const result = await saveCustomerScreenAction(form);
-                  if (!result.success) setError(result.error);
-                  else { setMessage('Customer screen saved.'); router.refresh(); }
-                } catch { setError('Could not save customer screen. Please try again.'); }
-                finally { setPending(false); }
-              }}>
-                <input type="hidden" name="storeId" value={storeId} />
-                <input type="hidden" name="tillId" value={till.id} />
-                <div className="font-semibold">Customer screen</div>
-                <label className="block text-xs">Customer screen for {till.name}
-                  <select className="input mt-1 w-full" name="enabled" defaultValue={String(till.customerScreenEnabled ?? false)} disabled={isPending}>
-                    <option value="false">Off</option><option value="true">On</option>
-                  </select>
-                </label>
-                <label className="block text-xs">What customers see
-                  <select className="input mt-1 w-full" name="mode" defaultValue={till.customerScreenMode ?? 'TOTAL_ONLY'} disabled={isPending}>
-                    {CUSTOMER_SCREEN_MODES.map(mode => <option key={mode} value={mode}>{CUSTOMER_SCREEN_LABELS[mode]}</option>)}
-                  </select>
-                </label>
-                <button type="submit" className="btn-secondary text-xs" disabled={isPending}>Save customer screen</button>
-              </form>
+              <CustomerScreenSettings till={till} storeId={storeId} disabled={isPending} />
             </li>
           ))}
         </ul>

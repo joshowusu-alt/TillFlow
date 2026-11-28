@@ -378,7 +378,7 @@ describe('PosClient desktop layout', () => {
 
     const tillSelect = document.querySelector('select[name="tillId"]') as HTMLSelectElement;
     expect(tillSelect).toHaveAttribute('data-checkout-till-state', 'empty');
-    expect(screen.getAllByText(/No tills are configured for this store/i).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/No tills are configured for this branch/i).length).toBeGreaterThan(0);
     expect(screen.getAllByRole('button', { name: /Complete (Cash )?Sale/i }).every((btn) => (btn as HTMLButtonElement).disabled)).toBe(true);
   });
 
