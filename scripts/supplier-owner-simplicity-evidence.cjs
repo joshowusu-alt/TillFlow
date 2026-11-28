@@ -84,14 +84,14 @@ async function main(){
   mkdirSync(folder,{recursive:true});
   const browser=await chromium.launch();
   const results=[];
-  let candidateSession;
-  async function session(browser,port,viewport,fn,storageState){
+  let renderedPhoneDocument;
+  async function session(browser,port,viewport,fn){
     const base=`http://127.0.0.1:${port}`;
-    const context=await browser.newContext({viewport,serviceWorkers:'block',...(storageState?{storageState}:{})});
+    const context=await browser.newContext({viewport,serviceWorkers:'block'});
     await context.route('**/*',route=>route.request().url().startsWith(base+'/')||route.request().url().startsWith('data:')?route.continue():route.abort());
     const page=await context.newPage();page.setDefaultTimeout(120000);
     try{
-      if(!storageState) await login(page,base,fixture);
+      await login(page,base,fixture);
       await page.goto(`${base}/reports/sales-by-supplier?${params}&storeId=${fixture.storeId}`);
       await page.getByRole('heading',{name:port===6201?'Sales by Linked Supplier':'Sales by supplier',exact:true}).waitFor();
       await page.waitForLoadState('networkidle');
@@ -125,6 +125,17 @@ async function main(){
         const other=after.slice(8).reduce((sum,row)=>sum+pence(row[1]),0);
         assert.ok(chart[8].includes(`(${(other/total*100).toFixed(1)}%)`),chart[8]);
         await page.screenshot({path:`${folder}/after-${width}.png`,fullPage:true,animations:'disabled'});
+        if(width===393) renderedPhoneDocument=await page.evaluate(()=>{
+          // Use the actual rendered synthetic report and its bundled CSS for
+          // an independent WebKit layout check. No auth/session data or live
+          // client scripts are copied; this is a static native-input check.
+          const root=document.documentElement.cloneNode(true);
+          root.querySelectorAll('script,noscript,link[rel="preload"][as="script"],link[rel="modulepreload"]').forEach(node=>node.remove());
+          const base=document.createElement('base');
+          base.href=location.origin+'/';
+          root.querySelector('head').prepend(base);
+          return '<!DOCTYPE html>'+root.outerHTML;
+        });
         const first=page.locator('[data-supplier-sale-row]').first();
         await first.locator('summary').click();
         await checkGeometry(page,width);
@@ -136,17 +147,28 @@ async function main(){
         await checkGeometry(page,width);
         assert.equal(await page.locator('[data-supplier-sale-row]').count(),1);
         await page.screenshot({path:`${folder}/drilldown-${width}.png`,fullPage:true,animations:'disabled'});
-        // Retain only the synthetic in-memory browser session, never write it
-        // to disk or an artifact, so WebKit can test the same authenticated page.
-        candidateSession=await page.context().storageState();
         results.push({width,rows:after.length,figures:'identical',csv:'identical',chartSlices:chart.length});
         console.log(`PASS ${width}: all supplier figures and CSV unchanged, no overflow, product drill-down works`);
       });
     }
-    // WebKit catches native date-input sizing differences that Chromium alone misses.
+    // Authenticated Chromium checks cover the actual application routes.
+    // WebKit additionally checks the exact static DOM and styles, independent
+    // of its local-HTTP authentication-cookie behaviour.
     const safari=await webkit.launch();
-    try{await session(safari,6200,{width:393,height:852},async page=>{await checkGeometry(page,393);await page.screenshot({path:`${folder}/after-webkit-393.png`,fullPage:true});console.log('PASS WebKit 393: native date inputs and report have no overflow');},candidateSession);}
-    finally{await safari.close();}
+    try{
+      assert.ok(renderedPhoneDocument);
+      const context=await safari.newContext({viewport:{width:393,height:852},serviceWorkers:'block'});
+      await context.route('**/*',route=>route.request().url().startsWith('http://127.0.0.1:6200/')||route.request().url().startsWith('data:')?route.continue():route.abort());
+      const page=await context.newPage();page.setDefaultTimeout(120000);
+      await page.setContent(renderedPhoneDocument,{waitUntil:'load'});
+      await page.getByRole('heading',{name:'Sales by supplier',exact:true}).waitFor();
+      await page.evaluate(()=>document.fonts.ready);
+      assert.equal(await page.locator('[data-supplier-sale-row]').count(),13);
+      await checkGeometry(page,393);
+      await page.screenshot({path:`${folder}/after-webkit-393.png`,fullPage:true});
+      console.log('PASS WebKit 393 static rendered report: native date inputs and report have no overflow');
+      await context.close();
+    }finally{await safari.close();}
     writeFileSync(`${folder}/results.json`,JSON.stringify(results,null,2));
   }finally{await browser.close();}
 }
