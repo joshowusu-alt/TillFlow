@@ -78,12 +78,17 @@ export default async function ExpiringStockPage(props: { searchParams: Promise<Q
         periodLabel="Deliveries that are already expired or expire within 14 days."
       />
       <section className="rounded-2xl border border-amber-100 bg-amber-50/80 px-4 py-3 text-sm leading-relaxed text-amber-950">
-        <p className="font-semibold">This is an estimate, not a second stock count.</p>
+        <p className="font-semibold">Based on delivery dates you&apos;ve recorded. Oldest stock is treated as sold first.</p>
+        <details className="mt-1">
+          <summary className="cursor-pointer font-semibold">Learn more</summary>
+        <p className="mt-1">This is an estimate, not a second stock count.</p>
         <p className="mt-1">
           The quantity on hand is still the stock total. TillFlow keeps the newest receipts against that quantity and treats older receipts as sold first, so earlier deliveries are assumed to leave the shelf first. Stock received before these dates were recorded is not listed. Within 14 days includes anything expiring within 7 days.
         </p>
+        <p className="mt-1 text-xs">Value at risk uses the current average cost in cedis.</p>
+        </details>
         <p className="mt-2 text-xs">
-          {report.counts.expired} already expired · {report.counts.within7} within 7 days · {report.counts.within14} within 14 days. Value at risk uses the current average cost in cedis.
+          {report.counts.expired} already expired · {report.counts.within7} within 7 days · {report.counts.within14} within 14 days.
         </p>
       </section>
         <BranchFilter stores={stores} window={window} selected={selectedStoreId} />

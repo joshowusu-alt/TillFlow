@@ -312,7 +312,7 @@ describe('MoMo confirmation review — surface wiring', () => {
     );
     const nav = readFileSync(join(root, 'lib/reports/today/stage3a-nav.ts'), 'utf8');
 
-    expect(page).toContain('MoMo Confirmation Review');
+    expect(page).toContain('MoMo to confirm');
     expect(page).toContain("surfaceId: 'momo_confirmation'");
     expect(page).toContain('MomoConfirmDrawer');
     expect(page).not.toContain('Mark verified');

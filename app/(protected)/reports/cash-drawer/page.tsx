@@ -29,6 +29,7 @@ import {
 } from '@/lib/services/cash-drawer';
 import { measureServerOperation, PERFORMANCE_THRESHOLDS_MS } from '@/lib/observability';
 import { isInvalidLegacyClose } from '@/lib/reliability/invalid-preview-shift-closures';
+import { ownerDateRange, ownerCashReason } from '@/lib/reports/owner-display';
 
 const REASON_CODE_LABELS: Record<string, string> = {
   COUNT_ERROR: 'Count Error',
@@ -127,6 +128,9 @@ export default async function CashDrawerReportPage(
         },
         cashDrawerEntries: {
           select: {
+            id: true,
+            createdAt: true,
+            reason: true,
             entryType: true,
             amountPence: true,
             businessId: true,
@@ -179,7 +183,7 @@ export default async function CashDrawerReportPage(
       <ReportsDestinationHead
         title="Cash drawer"
         scopeLabel={reportScopeLabel(selectedStoreId, stores)}
-        periodLabel={`${fromIso} to ${toIso} · ${fallback.timeZone} · Shifts opened in this period`}
+        periodLabel={`${ownerDateRange(fromIso, toIso)} · Shifts opened in this period`}
         actions={
           <Link href={`/shifts/drawer?from=${encodeURIComponent(fromIso)}&to=${encodeURIComponent(toIso)}`} className="btn-secondary justify-center text-sm">
             Open till cash ledger
@@ -211,7 +215,7 @@ export default async function CashDrawerReportPage(
             </DownloadLink>
           </>
         }
-        columnsClassName="md:grid-cols-2 xl:grid-cols-4"
+        columnsClassName="min-w-0 grid-cols-1 md:grid-cols-2 xl:grid-cols-4 [&>*]:min-w-0 [&_input]:min-w-0 [&_input]:max-w-full"
         submitLabel="Apply"
         submitTone="secondary"
       >
@@ -256,6 +260,8 @@ export default async function CashDrawerReportPage(
           {CASH_DRAWER_BREAKDOWN_ORDER.map((entryType) => {
             const amount = movementTotals[entryType] ?? 0;
 
+            if (entryType === 'CASH_ADJUSTMENT') return null;
+
             return (
               <div
                 key={entryType}
@@ -287,7 +293,7 @@ export default async function CashDrawerReportPage(
               </tr>
             </thead>
             <tbody>
-              {CASH_DRAWER_BREAKDOWN_ORDER.map((entryType) => (
+              {CASH_DRAWER_BREAKDOWN_ORDER.filter(type => type !== 'CASH_ADJUSTMENT').map((entryType) => (
                 <tr key={entryType} className="rounded-xl bg-white">
                   <td className="px-3 py-3 text-sm">{CASH_DRAWER_ENTRY_LABELS[entryType]}</td>
                   <td className="px-3 py-3 text-sm font-semibold">
@@ -301,6 +307,22 @@ export default async function CashDrawerReportPage(
             </tbody>
           </table>
         </div>
+        <details className="mt-2 rounded-xl border border-slate-100 p-3">
+          <summary className="cursor-pointer font-semibold text-accent">
+            <span className="flex flex-wrap justify-between gap-2"><span>Cash added or corrected</span><span className="tabular-nums">{formatMoney(movementTotals.CASH_ADJUSTMENT ?? 0, business.currency)}</span></span>
+            <span className="block text-sm font-normal text-slate-600">Cash put into or corrected in the till, such as top-ups (opening float is shown separately).</span>
+          </summary>
+          <ul className="mt-3 space-y-2 text-sm">
+            {shifts.flatMap(shift => shift.cashDrawerEntries.filter(entry => entry.entryType === 'CASH_ADJUSTMENT').map(entry => (
+              <li key={entry.id} className="rounded-lg border border-slate-100 p-2 [overflow-wrap:anywhere]">
+                <div className="flex flex-wrap justify-between gap-2"><span>{formatDateTime(entry.createdAt)}</span><strong>{formatMoney(entry.amountPence, business.currency)}</strong></div>
+                <p>{shift.till.store.name} · {shift.till.name}</p>
+                <p>{entry.reason || 'No note recorded'}</p>
+              </li>
+            )))}
+            {!shifts.some(shift => shift.cashDrawerEntries.some(entry => entry.entryType === 'CASH_ADJUSTMENT')) && <li>No entries on this page.</li>}
+          </ul>
+        </details>
       </div>
 
       {/* Mobile shift ledger — same server values as the desktop table; presentation only. */}
@@ -380,7 +402,7 @@ export default async function CashDrawerReportPage(
                   <DataCardField label="Difference" value={varianceNode} valueClassName="text-sm font-semibold tabular-nums" />
                   <DataCardField
                     label="Reason"
-                    value={shift.varianceReasonCode ? reasonCodeLabel(shift.varianceReasonCode) : '-'}
+                    value={ownerCashReason(shift.varianceReasonCode, notesText(shift.varianceReason, shift.notes) === '-' ? null : notesText(shift.varianceReason, shift.notes), reasonCodeLabel(shift.varianceReasonCode))}
                     valueClassName="text-sm"
                   />
                   <DataCardField
@@ -494,7 +516,7 @@ export default async function CashDrawerReportPage(
                   <td className="px-3 py-3 text-sm">
                     {shift.varianceReasonCode ? (
                       <span className="inline-flex items-center rounded-full bg-black/5 px-2 py-0.5 text-xs font-medium text-black/50">
-                        {reasonCodeLabel(shift.varianceReasonCode)}
+                        {ownerCashReason(shift.varianceReasonCode, notesText(shift.varianceReason, shift.notes) === '-' ? null : notesText(shift.varianceReason, shift.notes), reasonCodeLabel(shift.varianceReasonCode))}
                       </span>
                     ) : (
                       <span className="text-black/40">-</span>

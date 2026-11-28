@@ -89,13 +89,13 @@ describe('Owner-facing movement and cash presentation', () => {
     expect(html).not.toContain('GH₵0.00');
     expect(html).toContain('No cash counts');
     expect(html).toContain('Page 2');
-    expect(html).toContain('Open shifts are excluded from all three');
+    expect(html).toContain('still open (not included)');
   });
 
   it('labels an actual cash shortage and preserves its signed figure', () => {
     const html = renderToStaticMarkup(<CashDrawerSummary expected={100000} counted={90000} difference={-10000} acceptedCount={1} openCount={0} page={1} currency="GHS" />);
     expect(html).toContain('−GH₵100.00');
     expect(html).toContain('Counted cash is below expected');
-    expect(html).toContain('not every shift in the date range');
+    expect(html).toContain('Page 1 only');
   });
 });
