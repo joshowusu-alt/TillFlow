@@ -87,7 +87,7 @@ export default async function SettingsPage(props: { searchParams?: Promise<{ err
     store
       ? prisma.till.findMany({
           where: { storeId: store.id, active: true },
-          select: { id: true, name: true },
+          select: { id: true, name: true, customerScreenEnabled: true, customerScreenMode: true },
           orderBy: { createdAt: 'asc' },
         })
       : Promise.resolve([]),

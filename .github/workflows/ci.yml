@@ -583,6 +583,44 @@ jobs:
           name: supplier-owner-simplicity-before-after
           path: tmp/supplier-owner-simplicity/
 
+  customer-screen-visual-evidence:
+    name: customer-screen-visual-evidence
+    if: github.event_name == 'pull_request' && github.head_ref == 'remediation/customer-screen'
+    needs: [build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      DATABASE_URL: file:./ci-customer-screen.db
+      BASE_URL: http://localhost:6200
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run db:prepare:ci
+      - uses: actions/download-artifact@v4
+        with:
+          name: next-build
+          path: .next
+      - run: npx playwright install --with-deps chromium
+      - name: Test local customer screen with actual POS
+        run: |
+          set -euo pipefail
+          npm run start -- -p 6200 > /tmp/customer-screen-server.log 2>&1 &
+          for i in {1..60}; do
+            if curl -fsS http://localhost:6200/login >/dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS http://localhost:6200/login >/dev/null
+          node scripts/customer-screen-evidence.cjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: customer-screen-evidence
+          path: tmp/customer-screen/
+
   reports-owner-phase-2a-visual-evidence:
     name: reports-owner-phase-2a-visual-evidence
     if: github.event_name == 'pull_request' && github.head_ref == 'fix/reports-owner-simplicity-phase-2a'

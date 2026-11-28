@@ -14,11 +14,12 @@ import PosClient from '@/app/(protected)/pos/PosClient';
 import type { PosCatalogueMode, SellableProductDto } from '@/lib/pos/sellable-dto';
 import { useNetworkStatus } from '@/hooks/useNetworkStatus';
 import { getPosTillStorageKey } from '@/lib/business-scope';
+import type { CustomerScreenTill } from '@/lib/pos/customer-screen';
 
 export type PosOpenShift = { tillId: string; shiftId: string; userId?: string; userName?: string | null };
 
 export type PosDeferredPayload = {
-  tills: { id: string; name: string }[];
+  tills: CustomerScreenTill[];
   openShiftTillIds: string[];
   openShifts?: PosOpenShift[];
   cashierUserId?: string;

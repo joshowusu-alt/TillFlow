@@ -126,6 +126,11 @@ jobs:
       - name: Check migration status
         run: npx prisma migrate status --schema=prisma/schema.postgres.prisma
 
+      - name: Verify customer screen migration preserves existing till defaults
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d tillflow_ci -v ON_ERROR_STOP=1 -f scripts/till-customer-screen-migration.sql
+
       # Fail-closed database-target guard: prints the sanitised identity, proves the factory
       # client and the @/lib/prisma singleton both hit the isolated CI database, and refuses
       # Production-like targets. Runs before any suite that can write.

@@ -3,10 +3,15 @@
 import { useId, useRef, useState } from 'react';
 import { isRedirectError } from 'next/dist/client/components/redirect-error';
 import { createTillAction, deactivateTillAction } from '@/app/actions/settings';
+import { saveCustomerScreenAction } from '@/app/actions/customer-screen';
+import { CUSTOMER_SCREEN_MODES, CUSTOMER_SCREEN_LABELS } from '@/lib/pos/customer-screen';
+import { useRouter } from 'next/navigation';
 
 interface Till {
   id: string;
   name: string;
+  customerScreenEnabled?: boolean;
+  customerScreenMode?: string;
   openShift?: {
     cashierName: string;
     openedAt: string;
@@ -15,6 +20,7 @@ interface Till {
 }
 
 export default function TillManagement({ tills, storeId }: { tills: Till[]; storeId: string }) {
+  const router = useRouter();
   const formRef = useRef<HTMLFormElement>(null);
   const [error, setError] = useState('');
   const [isPending, setPending] = useState(false);
@@ -60,7 +66,7 @@ export default function TillManagement({ tills, storeId }: { tills: Till[]; stor
       {tills.length > 0 && (
         <ul className="mt-3 divide-y divide-black/5">
           {tills.map((till) => (
-            <li key={till.id} className="flex flex-col gap-2 py-2 text-sm sm:flex-row sm:items-center sm:justify-between">
+            <li key={till.id} className="flex flex-col gap-2 py-2 text-sm">
               <div className="min-w-0 break-words">
                 <span>{till.name}</span>
                 {till.openShift ? (
@@ -83,6 +89,30 @@ export default function TillManagement({ tills, storeId }: { tills: Till[]; stor
               >
                 {isPending && deactivatingId === till.id ? 'Removing…' : 'Deactivate'}
               </button>
+              <form className="min-w-0 space-y-2 rounded-lg border border-slate-200 p-3" action={async (form) => {
+                setError(''); setMessage(''); setPending(true);
+                try {
+                  const result = await saveCustomerScreenAction(form);
+                  if (!result.success) setError(result.error);
+                  else { setMessage('Customer screen saved.'); router.refresh(); }
+                } catch { setError('Could not save customer screen. Please try again.'); }
+                finally { setPending(false); }
+              }}>
+                <input type="hidden" name="storeId" value={storeId} />
+                <input type="hidden" name="tillId" value={till.id} />
+                <div className="font-semibold">Customer screen</div>
+                <label className="block text-xs">Customer screen for {till.name}
+                  <select className="input mt-1 w-full" name="enabled" defaultValue={String(till.customerScreenEnabled ?? false)} disabled={isPending}>
+                    <option value="false">Off</option><option value="true">On</option>
+                  </select>
+                </label>
+                <label className="block text-xs">What customers see
+                  <select className="input mt-1 w-full" name="mode" defaultValue={till.customerScreenMode ?? 'TOTAL_ONLY'} disabled={isPending}>
+                    {CUSTOMER_SCREEN_MODES.map(mode => <option key={mode} value={mode}>{CUSTOMER_SCREEN_LABELS[mode]}</option>)}
+                  </select>
+                </label>
+                <button type="submit" className="btn-secondary text-xs" disabled={isPending}>Save customer screen</button>
+              </form>
             </li>
           ))}
         </ul>

@@ -447,6 +447,8 @@ model Till {
   name      String
   active    Boolean  @default(true)
   createdAt DateTime @default(now())
+  customerScreenEnabled Boolean @default(false)
+  customerScreenMode String @default("TOTAL_ONLY")
 
   store             Store             @relation(fields: [storeId], references: [id])
   salesInvoices     SalesInvoice[]

@@ -37,7 +37,7 @@ function getCachedTills(businessId: string, storeId: string) {
     () =>
       prisma.till.findMany({
         where: { storeId, active: true },
-        select: { id: true, name: true },
+        select: { id: true, name: true, customerScreenEnabled: true, customerScreenMode: true },
       }),
     ['pos-tills', businessId, storeId],
     { revalidate: 300, tags: [posTillsTag(businessId, storeId)] },
@@ -143,7 +143,7 @@ export default async function PosDeferredSection({
           : resolvedCustomers;
 
       const payload: PosDeferredPayload = {
-        tills: (tills ?? []).map((till) => ({ id: till.id, name: till.name })),
+        tills: (tills ?? []).map((till) => ({ id: till.id, name: till.name, customerScreenEnabled: till.customerScreenEnabled, customerScreenMode: till.customerScreenMode })),
         openShiftTillIds: (openShifts ?? []).map((shift) => shift.tillId),
         openShifts: (openShifts ?? []).map((shift) => ({ tillId: shift.tillId, shiftId: shift.id, userId: shift.userId, userName: shift.user.name })),
         cashierUserId: userId,

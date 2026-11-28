@@ -74,6 +74,8 @@ import { DISCOUNT_REASON_CODES } from '@/lib/fraud/reason-codes';
 import { queueOfflineSale } from '@/lib/offline';
 import { useNetworkStatus } from '@/hooks/useNetworkStatus';
 import { usePosCustomers, type PosCustomerOption } from '@/hooks/usePosCustomers';
+import { CustomerScreenLauncher } from '@/components/pos/CustomerScreenLauncher';
+import { customerScreenSnapshot, isCustomerScreenMode, type CustomerScreenTill, type CustomerScreenSnapshot } from '@/lib/pos/customer-screen';
 import PosPaymentSummary from './components/PosPaymentSummary';
 import ClearCartDialog from './components/ClearCartDialog';
 import ProductShortcuts from './components/ProductShortcuts';
@@ -125,7 +127,7 @@ type PosClientProps = {
     loyaltyGhsPerHundredPoints?: number;
   };
   store: { id: string; name: string };
-  tills: { id: string; name: string }[];
+  tills: CustomerScreenTill[];
   openShiftTillIds: string[];
   openShifts?: PosOpenShift[];
   cashierUserId?: string;
@@ -1164,6 +1166,29 @@ export default function PosClient({
     momoSignature,
   } = checkoutSummary;
 
+  const customerScreenTill = tills.find(till => till.id === tillId);
+  const customerScreenMode = customerScreenTill?.customerScreenEnabled && isCustomerScreenMode(customerScreenTill.customerScreenMode)
+    ? customerScreenTill.customerScreenMode : null;
+  const customerScreenItems = useMemo(() => cartDetails.map(line => ({
+    name: line.product.name, quantity: line.qtyLabel, price: line.total,
+  })), [cartDetails]);
+  const [customerScreenThanks, setCustomerScreenThanks] = useState<{ tillId: string; mode: string; snapshot: CustomerScreenSnapshot } | null>(null);
+  useEffect(() => {
+    if (!customerScreenThanks) return;
+    const timeout = window.setTimeout(() => setCustomerScreenThanks(null), 3000);
+    return () => window.clearTimeout(timeout);
+  }, [customerScreenThanks]);
+  useEffect(() => {
+    if (cartFilled) setCustomerScreenThanks(null);
+  }, [cartFilled, tillId]);
+  const displaySnapshot = customerScreenMode
+    ? cartFilled
+      ? customerScreenSnapshot(customerScreenMode, { phase: 'sale', total: totalDue, items: customerScreenItems })
+      : customerScreenThanks?.tillId === tillId && customerScreenThanks.mode === customerScreenMode
+        ? customerScreenThanks.snapshot
+        : { phase: 'idle' as const }
+    : { phase: 'idle' as const };
+
   const togglePaymentMethod = (method: PaymentMethod) => {
     if (paymentStatus === 'UNPAID') return;
     if (hasMethod(method)) {
@@ -1333,6 +1358,9 @@ export default function PosClient({
 
       if (result.success) {
         const { receiptId, totalPence, transactionNumber } = result.data;
+        if (customerScreenMode) setCustomerScreenThanks({
+          tillId, mode: customerScreenMode, snapshot: customerScreenSnapshot(customerScreenMode, { phase: 'thanks', total: totalPence, items: customerScreenItems, paid: totalPaid, change: changeDue }),
+        });
         const stockDecrements = buildOptimisticStockDecrements(saleSnapshot.cart, saleSnapshot.productOptions);
         setProductOptions((prev) => applyOptimisticStock(prev, stockDecrements));
         resetActiveSale({ resetPaymentStatus: true, playSuccessTone: true });
@@ -1400,6 +1428,9 @@ export default function PosClient({
             idempotencyKey: saleAttemptId,
           });
           const stockDecrements = buildOptimisticStockDecrements(saleSnapshot.cart, saleSnapshot.productOptions);
+          if (customerScreenMode) setCustomerScreenThanks({
+            tillId, mode: customerScreenMode, snapshot: customerScreenSnapshot(customerScreenMode, { phase: 'thanks', total: totalDue, items: customerScreenItems, paid: totalPaid, change: changeDue }),
+          });
           setProductOptions((prev) => applyOptimisticStock(prev, stockDecrements));
           resetActiveSale({ resetPaymentStatus: true, playSuccessTone: true });
           setSaleAttemptId(nextSaleAttemptId());
@@ -1759,6 +1790,7 @@ export default function PosClient({
 
   return (
     <>
+    {customerScreenMode && checkoutExtrasReady && <CustomerScreenLauncher key={`${business.id}:${tillId}:${customerScreenMode}`} scope={`${business.id}:${tillId}`} tillId={tillId} snapshot={displaySnapshot} />}
     {welcome ? checkoutLoading ? <PosWelcomeShelfSkeleton /> : <PosWelcomeShelf
       firstName={welcome.firstName}
       storeName={store.name}
