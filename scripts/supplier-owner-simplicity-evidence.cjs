@@ -81,13 +81,14 @@ async function main(){
   mkdirSync(folder,{recursive:true});
   const browser=await chromium.launch();
   const results=[];
-  async function session(browser,port,viewport,fn){
+  let candidateSession;
+  async function session(browser,port,viewport,fn,storageState){
     const base=`http://127.0.0.1:${port}`;
-    const context=await browser.newContext({viewport,serviceWorkers:'block'});
+    const context=await browser.newContext({viewport,serviceWorkers:'block',...(storageState?{storageState}:{})});
     await context.route('**/*',route=>route.request().url().startsWith(base+'/')||route.request().url().startsWith('data:')?route.continue():route.abort());
     const page=await context.newPage();page.setDefaultTimeout(120000);
     try{
-      await login(page,base,fixture);
+      if(!storageState) await login(page,base,fixture);
       await page.goto(`${base}/reports/sales-by-supplier?${params}&storeId=${fixture.storeId}`);
       await page.getByRole('heading',{name:port===6201?'Sales by Linked Supplier':'Sales by supplier',exact:true}).waitFor();
       await page.waitForLoadState('networkidle');
@@ -129,13 +130,16 @@ async function main(){
         await checkGeometry(page,width);
         assert.equal(await page.locator('[data-supplier-sale-row]').count(),1);
         await page.screenshot({path:`${folder}/drilldown-${width}.png`,fullPage:true,animations:'disabled'});
+        // Retain only the synthetic in-memory browser session, never write it
+        // to disk or an artifact, so WebKit can test the same authenticated page.
+        candidateSession=await page.context().storageState();
         results.push({width,rows:after.length,figures:'identical',csv:'identical',chartSlices:chart.length});
         console.log(`PASS ${width}: all supplier figures and CSV unchanged, no overflow, product drill-down works`);
       });
     }
     // WebKit catches native date-input sizing differences that Chromium alone misses.
     const safari=await webkit.launch();
-    try{await session(safari,6200,{width:393,height:852},async page=>{await checkGeometry(page,393);await page.screenshot({path:`${folder}/after-webkit-393.png`,fullPage:true});});}
+    try{await session(safari,6200,{width:393,height:852},async page=>{await checkGeometry(page,393);await page.screenshot({path:`${folder}/after-webkit-393.png`,fullPage:true});console.log('PASS WebKit 393: native date inputs and report have no overflow');},candidateSession);}
     finally{await safari.close();}
     writeFileSync(`${folder}/results.json`,JSON.stringify(results,null,2));
   }finally{await browser.close();}

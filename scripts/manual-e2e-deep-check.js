@@ -869,14 +869,20 @@ async function run() {
       const viewProducts = page.getByRole('link', { name: /^View products for / }).first();
       await viewProducts.waitFor({ state: 'visible' });
       const geometry = await viewProducts.evaluate(el => {
-        const box = el.getBoundingClientRect(), shell = el.closest('.responsive-table-shell').getBoundingClientRect();
+        const row = el.closest('[data-supplier-sale-row]');
+        const box = el.getBoundingClientRect(), shell = row.getBoundingClientRect();
         const canvas = el.closest('[data-reports-canvas]').getBoundingClientRect();
         const main = document.querySelector('.app-main-shell'), style = getComputedStyle(main);
+        const figures = [...row.querySelectorAll('[data-supplier-primary-figures] dd')].map(figure => {
+          const rect = figure.getBoundingClientRect();
+          return { left: rect.left, right: rect.right, scroll: figure.scrollWidth, client: figure.clientWidth, height: rect.height };
+        });
         return { left: box.left, right: box.right, shellLeft: shell.left, shellRight: shell.right,
           canvasWidth: canvas.width, available: main.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight),
-          pageWidth: document.documentElement.scrollWidth, viewport: window.innerWidth };
+          pageWidth: document.documentElement.scrollWidth, viewport: window.innerWidth, figures };
       });
-      if (geometry.left < geometry.shellLeft - 1 || geometry.right > geometry.shellRight + 1 || geometry.pageWidth > geometry.viewport || Math.abs(geometry.canvasWidth - geometry.available) > 2) {
+      if (geometry.left < geometry.shellLeft - 1 || geometry.right > geometry.shellRight + 1 || geometry.pageWidth > geometry.viewport || Math.abs(geometry.canvasWidth - geometry.available) > 2 ||
+        geometry.figures.length !== 2 || geometry.figures.some(figure => figure.left < geometry.shellLeft || figure.right > geometry.shellRight || figure.height <= 0 || figure.scroll > figure.client + 1)) {
         throw new Error(`Supplier responsive layout: ${JSON.stringify(geometry)}`);
       }
     }
