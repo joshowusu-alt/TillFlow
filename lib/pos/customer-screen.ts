@@ -25,7 +25,8 @@ export function customerScreenSnapshot(mode: CustomerScreenMode, input: {
     phase: input.phase,
     total: input.total,
     ...(mode === 'FULL_LIST' ? { items: input.items.map(({ name, quantity, price }) => ({ name, quantity, price })) } : {}),
-    ...(mode !== 'TOTAL_ONLY' && input.phase === 'thanks' ? { paid: input.paid, change: input.change } : {}),
+    ...(mode !== 'TOTAL_ONLY' && (input.phase === 'thanks' || (input.paid !== undefined && input.change !== undefined))
+      ? { paid: input.paid, change: input.change } : {}),
   };
 }
 

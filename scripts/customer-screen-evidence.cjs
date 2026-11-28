@@ -33,6 +33,26 @@ async function main() {
         const page=await context.newPage();
         page.setDefaultTimeout(30000);
         await login(page,base,{email:'owner@store.com',password:'Pass1234!'});
+        if(i===0){
+          await page.goto(base+'/settings');
+          await page.getByText('Tills & drawers',{exact:true}).click();
+          const form=page.locator('form').filter({has:page.getByLabel('Customer screen for Display TOTAL_ONLY')});
+          const enabled=form.locator('select[name=enabled]'), displayMode=form.locator('select[name=mode]');
+          await enabled.selectOption('false');
+          await expect(displayMode).toBeDisabled();
+          await expect(form.getByText('Turn the customer screen on to choose this.')).toBeVisible();
+          await enabled.selectOption('true');
+          await displayMode.selectOption('FULL_LIST');
+          await form.getByRole('button',{name:'Save customer screen',exact:true}).click();
+          await expect(form.getByRole('status')).toHaveText('Saved');
+          await expect(enabled).toHaveValue('true');
+          await expect(displayMode).toHaveValue('FULL_LIST');
+          await form.screenshot({path:'tmp/customer-screen/settings-after-save.png'});
+          await displayMode.selectOption('TOTAL_ONLY');
+          await form.getByRole('button',{name:'Save customer screen',exact:true}).click();
+          await expect(form.getByRole('status')).toHaveText('Saved');
+          await expect(displayMode).toHaveValue('TOTAL_ONLY');
+        }
         await page.goto(base+'/pos?till='+tills[i].id);
         const open=page.getByRole('button',{name:'Open customer screen',exact:true});
         await open.waitFor();
@@ -60,6 +80,31 @@ async function main() {
           assert.equal(await screen.getByText('Customer screen rice',{exact:true}).count(),mode==='FULL_LIST'?1:0);
           assert.equal(await screen.getByText('Amount paid',{exact:true}).count(),0);
           await screen.screenshot({path:`tmp/customer-screen/${mode}-${width}x${height}.png`});
+        }
+        for(const [width,height] of [[800,480],[1280,800]]){
+          await screen.setViewportSize({width,height});
+          const tender=page.locator('#pos-cash-tendered');
+          await tender.fill('');
+          await expect(screen.getByText('Amount paid',{exact:true})).toHaveCount(0);
+          await tender.fill('8');
+          if(mode!=='TOTAL_ONLY'){
+            await expect(screen.getByText('Amount paid',{exact:true}).locator('..')).toContainText('GH₵8.00');
+            await expect(screen.getByText('Change due',{exact:true}).locator('..')).toContainText('GH₵0.00');
+          }
+          await tender.fill('30');
+          await expect(total).toHaveText('GH₵20.00');
+          if(mode==='TOTAL_ONLY'){
+            await expect(screen.getByText('Amount paid',{exact:true})).toHaveCount(0);
+            await expect(screen.getByText('Change due',{exact:true})).toHaveCount(0);
+          } else {
+            await expect(screen.getByText('Amount paid',{exact:true}).locator('..')).toContainText('GH₵30.00');
+            await expect(screen.getByText('Change due',{exact:true}).locator('..')).toContainText('GH₵10.00');
+          }
+          const geometry=await screen.evaluate(()=>({width:innerWidth,scroll:document.documentElement.scrollWidth,footer:document.querySelector('footer').getBoundingClientRect().bottom,height:innerHeight}));
+          assert.ok(geometry.scroll<=geometry.width+1&&geometry.footer<=geometry.height,JSON.stringify(geometry));
+          await screen.screenshot({path:`tmp/customer-screen/${mode}-cash-typed-${width}x${height}.png`});
+          await tender.fill('');
+          await expect(screen.getByText('Amount paid',{exact:true})).toHaveCount(0);
         }
         const discount=page.locator('details').filter({hasText:'Order discount'});
         await discount.locator('summary').click();
