@@ -26,6 +26,7 @@ import {
   MOMO_CONFIRMATION_STATUS,
 } from '@/lib/reports/momo-confirmation';
 import MomoConfirmDrawer from './MomoConfirmDrawer';
+import { momoStatusLabel } from '@/lib/reports/owner-display';
 
 export const dynamic = 'force-dynamic';
 
@@ -203,7 +204,7 @@ export default async function MomoConfirmationReviewPage(
   return (
     <div className="space-y-6">
       <ReportsDestinationHead
-        title="MoMo Confirmation Review"
+        title="MoMo to confirm"
         periodLabel="Mobile Money payments that still need confirmation — not included in Money Received until confirmed."
         actions={
           <div className="flex flex-wrap gap-2">
@@ -226,10 +227,11 @@ export default async function MomoConfirmationReviewPage(
       />
 
       <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">
-        <p>
-          A payment recorded at checkout is not a confirmed receipt. These rows stay{' '}
-          <span className="font-medium">{MOMO_CONFIRMATION_STATUS}</span> until an owner or manager checks that the
-          money arrived. The sale can already say paid because the tender was recorded. Pending receipts stay out of
+        <p>These MoMo payments haven&apos;t been checked yet. Confirm each one once you see the money in your MoMo account.</p>
+        <details className="mt-2">
+          <summary className="cursor-pointer font-semibold">Learn more</summary>
+        <p className="mt-2">
+          The sale can already say paid because the payment was recorded. Pending receipts stay out of
           Money Received and do not reduce what customers owe.
         </p>
         <p className="mt-2">
@@ -242,6 +244,7 @@ export default async function MomoConfirmationReviewPage(
             ? 'This list includes every outstanding receipt, including payments recorded before the usual 30-day report window. Apply a date range only when you want to limit the list.'
             : 'This list follows the selected dates. After confirmation the amount appears in Money Received on the original payment date, not today.'}
         </p>
+        </details>
         {receiptScope === 'period' && outsideCount > 0 ? (
           <p className="mt-2 text-sm">
             {outsideCount.toLocaleString('en-GH')} receipt{outsideCount === 1 ? '' : 's'} totalling{' '}
@@ -257,11 +260,10 @@ export default async function MomoConfirmationReviewPage(
       {queryFailed && (
         <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900">
           MoMo confirmation list could not be loaded. Values are not shown as zero — please retry.
-          {list.queryError ? ` (${list.queryError})` : ''}
         </div>
       )}
 
-      <ReportFilterCard columnsClassName="sm:grid-cols-3 lg:grid-cols-6" submitLabel="Apply" submitTone="secondary">
+      <ReportFilterCard columnsClassName="min-w-0 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 [&>*]:min-w-0 [&_input]:w-full [&_input]:min-w-0 [&_input]:max-w-full [&_select]:min-w-0 [&_select]:max-w-full" submitLabel="Apply" submitTone="secondary">
         <div>
           <label className="label" htmlFor="storeId">
             Branch
@@ -306,7 +308,7 @@ export default async function MomoConfirmationReviewPage(
             Payment status
           </label>
           <select id="status" className="input" name="status" defaultValue={statusFilter}>
-            <option value={MOMO_CONFIRMATION_STATUS}>{MOMO_CONFIRMATION_STATUS}</option>
+            <option value={MOMO_CONFIRMATION_STATUS}>{momoStatusLabel(MOMO_CONFIRMATION_STATUS)}</option>
             <option value="ALL">All needing confirmation</option>
           </select>
         </div>
@@ -318,7 +320,7 @@ export default async function MomoConfirmationReviewPage(
             <option value="ALL">All sale statuses</option>
             {SALE_STATUS_OPTIONS.map((s) => (
               <option key={s} value={s}>
-                {s}
+                {momoStatusLabel(s)}
               </option>
             ))}
           </select>
@@ -343,7 +345,7 @@ export default async function MomoConfirmationReviewPage(
         </div>
       </ReportFilterCard>
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <StatCard
           label="Eligible to confirm"
           value={queryFailed ? '—' : String(actionability.eligibleCount)}
@@ -362,11 +364,6 @@ export default async function MomoConfirmationReviewPage(
               ? 'Not confirmable'
               : `${formatMoney(actionability.blockedAmountPence, currency)} stays visible and is not confirmable`
           }
-        />
-        <StatCard
-          label="Default view"
-          value={MOMO_CONFIRMATION_STATUS}
-          helper="Mobile Money awaiting manual confirmation"
         />
       </div>
 

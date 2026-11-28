@@ -83,7 +83,7 @@ export default async function ReorderSuggestionsPage(
         <div className="card p-3.5 sm:p-4">
           <form className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
             <div>
-              <label className="label">Store</label>
+              <label className="label">Branch</label>
               <select name="storeId" className="input" defaultValue="">
                 <option value="">Select a branch</option>
                 {stores.map((candidate) => (
@@ -94,11 +94,11 @@ export default async function ReorderSuggestionsPage(
               </select>
             </div>
             <div>
-              <label className="label">Sales period</label>
+              <label className="label">Sales from the last (days)</label>
               <input name="days" type="number" min={7} max={90} className="input" defaultValue={lookbackDays} />
             </div>
             <div>
-              <label className="label">Supplier lead time</label>
+              <label className="label">Supplier delivery time (days)</label>
               <input name="lead" type="number" min={1} max={30} className="input" defaultValue={leadDays} />
             </div>
             <div className="flex items-end">
@@ -110,7 +110,7 @@ export default async function ReorderSuggestionsPage(
           <EmptyState
             icon="box"
             title="Select a branch"
-            subtitle="Choose a store before viewing or marking reorder suggestions. TillFlow will not default to the first store."
+            subtitle="Choose a branch before viewing or marking reorder suggestions."
           />
         </div>
       </div>
@@ -296,6 +296,8 @@ export default async function ReorderSuggestionsPage(
 
       <section className="rounded-2xl border border-blue-100 bg-blue-50/70 px-4 py-3 text-sm leading-relaxed text-blue-900 shadow-sm">
         <p className="font-semibold">Use these suggestions as a guide before placing supplier orders.</p>
+        <details className="mt-1">
+          <summary className="cursor-pointer font-semibold">How this works</summary>
         <p className="mt-1">
           TillFlow does not order stock automatically. Suggested quantities are based on recent sales, current stock,
           supplier lead time, and backup stock.
@@ -303,12 +305,13 @@ export default async function ReorderSuggestionsPage(
         <p className="mt-2 text-xs text-blue-800/80">
           Formula guide: recent average daily sales x supplier lead time + backup stock, compared with current stock.
         </p>
+        </details>
       </section>
 
       <div className="card p-3.5 sm:p-4">
         <form className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
           <div>
-            <label className="label">Store</label>
+            <label className="label">Branch</label>
             <select name="storeId" className="input" defaultValue={selectedStoreId}>
               {stores.map((candidate) => (
                 <option key={candidate.id} value={candidate.id}>
@@ -318,11 +321,12 @@ export default async function ReorderSuggestionsPage(
             </select>
           </div>
           <div>
-            <label className="label">Sales period</label>
+            <label className="label">Sales from the last (days)</label>
+            <p className="mb-1 text-xs text-slate-600">Sales from the last {lookbackDays} days</p>
             <input name="days" type="number" min={7} max={90} className="input" defaultValue={lookbackDays} />
           </div>
           <div>
-            <label className="label">Supplier lead time</label>
+            <label className="label">Supplier delivery time (days)</label>
             <input name="lead" type="number" min={1} max={30} className="input" defaultValue={leadDays} />
           </div>
           <div className="flex items-end">

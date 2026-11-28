@@ -3,11 +3,11 @@
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import ResponsiveModal from '@/components/ResponsiveModal';
-import ReportTableCard, { ReportTableEmptyRow } from '@/components/reports/ReportTableCard';
 import { useToast } from '@/components/ToastProvider';
 import { formatMoney } from '@/lib/format';
 import { confirmMomoPaymentAction } from '@/app/actions/momo-confirmation';
 import { momoConfirmationSaleBlockReason } from '@/lib/reports/momo-confirmation/block-reason';
+import { momoStatusLabel } from '@/lib/reports/owner-display';
 
 export type MomoConfirmRowView = {
   paymentId: string;
@@ -107,81 +107,30 @@ export default function MomoConfirmDrawer({
 
   return (
     <>
-      <ReportTableCard title="Needs MoMo confirmation">
-        <thead>
-          <tr>
-            <th>When</th>
-            <th>Branch</th>
-            <th>Cashier</th>
-            <th>Sale</th>
-            <th>Customer</th>
-            <th>Method</th>
-            <th>Status</th>
-            <th>Sale status</th>
-            <th className="text-right">Amount</th>
-            <th className="text-right">Action</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.length === 0 ? (
-            <ReportTableEmptyRow
-              colSpan={10}
-              message={
-                queryFailed
-                  ? 'No rows — query failed.'
-                  : 'No payments need MoMo confirmation in this scope.'
-              }
-            />
-          ) : (
-            rows.map((row) => (
-              <tr key={row.paymentId} data-testid={`momo-confirm-row-${row.paymentId}`}>
-                <td>{formatWhen(row.receivedAtIso, timeZone)}</td>
-                <td>{row.storeName}</td>
-                <td>{row.cashierName ?? '—'}</td>
-                <td>
-                  <a
-                    href={`/receipts/${row.salesInvoiceId}`}
-                    className="text-accent underline-offset-2 hover:underline"
-                  >
-                    {row.transactionNumber ?? 'Sale'}
-                  </a>
-                </td>
-                <td>{row.customerName ?? '—'}</td>
-                <td>{row.method === 'MOBILE_MONEY' ? 'Mobile Money' : row.method}</td>
-                <td>
-                  <span className="font-medium text-amber-900">{row.status}</span>
-                </td>
-                <td>
-                  <div>{row.saleStatus}</div>
-                  {parentBlocksConfirm(row.saleStatus) ? (
-                    <p className="mt-1 max-w-xs text-xs text-red-800">
-                      {momoConfirmationSaleBlockReason(row.saleStatus)}
-                    </p>
-                  ) : null}
-                </td>
-                <td className="text-right tabular-nums">{formatMoney(row.amountPence, currency)}</td>
-                <td className="text-right">
-                  {parentBlocksConfirm(row.saleStatus) ? (
-                    <a
-                      href={`/sales/${row.salesInvoiceId}`}
-                      className="text-sm font-semibold text-red-800 underline-offset-2 hover:underline"
-                    >
-                      Open sale
-                    </a>
-                  ) : null}
-                  <button
-                    type="button"
-                    className="btn-secondary ml-2 px-3 py-1 text-sm"
-                    onClick={() => openRow(row)}
-                  >
-                    {parentBlocksConfirm(row.saleStatus) ? 'View' : 'Review'}
-                  </button>
-                </td>
-              </tr>
-            ))
-          )}
-        </tbody>
-      </ReportTableCard>
+      <section className="min-w-0 space-y-3">
+        <h2 className="font-display text-lg font-semibold">Needs MoMo confirmation</h2>
+        {rows.length === 0 && <p className="card p-4 text-sm">{queryFailed ? 'Payments could not be loaded.' : 'No payments need MoMo confirmation.'}</p>}
+        <div className="grid min-w-0 gap-3 md:grid-cols-2 xl:grid-cols-3">
+          {rows.map(row => (
+            <article key={row.paymentId} data-testid={`momo-confirm-row-${row.paymentId}`} className="card min-w-0 space-y-2 p-4 [overflow-wrap:anywhere]">
+              <div className="flex flex-wrap justify-between gap-2">
+                <p className="text-sm text-slate-600">{formatWhen(row.receivedAtIso,timeZone)}</p>
+                <strong className="text-lg tabular-nums">{formatMoney(row.amountPence,currency)}</strong>
+              </div>
+              <dl className="grid min-w-0 grid-cols-2 gap-2 text-sm">
+                <div><dt className="text-slate-500">Cashier</dt><dd>{row.cashierName ?? '—'}</dd></div>
+                <div><dt className="text-slate-500">Sale</dt><dd><a className="text-accent underline" href={`/receipts/${row.salesInvoiceId}`}>{row.transactionNumber ?? 'Sale'}</a></dd></div>
+                <div><dt className="text-slate-500">Customer</dt><dd>{row.customerName ?? '—'}</dd></div>
+                <div><dt className="text-slate-500">Branch</dt><dd>{row.storeName}</dd></div>
+                <div><dt className="text-slate-500">Status</dt><dd>{momoStatusLabel(row.status)}</dd></div>
+                <div><dt className="text-slate-500">Sale status</dt><dd>{momoStatusLabel(row.saleStatus)}</dd></div>
+              </dl>
+              {parentBlocksConfirm(row.saleStatus) && <p className="text-sm text-red-800">{momoConfirmationSaleBlockReason(row.saleStatus)} <a className="underline" href={`/sales/${row.salesInvoiceId}`}>Open sale</a></p>}
+              <button type="button" className="btn-secondary w-full text-sm" onClick={() => openRow(row)}>{parentBlocksConfirm(row.saleStatus) ? 'View' : 'Review'}</button>
+            </article>
+          ))}
+        </div>
+      </section>
 
       <ResponsiveModal
         open={Boolean(selected)}
@@ -223,7 +172,7 @@ export default function MomoConfirmDrawer({
             <dl className="grid grid-cols-1 gap-2 text-sm sm:grid-cols-2">
               <div>
                 <dt className="text-slate-500">Invoice</dt>
-                <dd className="font-medium">{selected.transactionNumber ?? selected.salesInvoiceId}</dd>
+                <dd className="font-medium">{selected.transactionNumber ?? 'Not recorded'}</dd>
               </div>
               <div>
                 <dt className="text-slate-500">Amount</dt>
@@ -243,11 +192,11 @@ export default function MomoConfirmDrawer({
               </div>
               <div>
                 <dt className="text-slate-500">Current status</dt>
-                <dd className="font-medium text-amber-900">{selected.status}</dd>
+                <dd className="font-medium text-amber-900">{momoStatusLabel(selected.status)}</dd>
               </div>
               <div>
                 <dt className="text-slate-500">Sale status</dt>
-                <dd className="font-medium">{selected.saleStatus}</dd>
+                <dd className="font-medium">{momoStatusLabel(selected.saleStatus)}</dd>
               </div>
               <div>
                 <dt className="text-slate-500">Customer</dt>
@@ -269,7 +218,7 @@ export default function MomoConfirmDrawer({
               </div>
               <div>
                 <dt className="text-slate-500">Collection</dt>
-                <dd className="font-medium">{selected.collectionId || 'None'}</dd>
+                <dd className="font-medium">{selected.collectionId ? 'Linked to a collection' : 'None'}</dd>
               </div>
             </dl>
 

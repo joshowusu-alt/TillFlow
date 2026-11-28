@@ -31,9 +31,9 @@ describe('Reorder Suggestions clarity pass', () => {
   });
 
   it('uses owner-friendly filter and table labels without changing query names', () => {
-    expect(page).toContain('<label className="label">Sales period</label>');
+    expect(page).toContain('<label className="label">Sales from the last (days)</label>');
     expect(page).toContain('name="days"');
-    expect(page).toContain('<label className="label">Supplier lead time</label>');
+    expect(page).toContain('<label className="label">Supplier delivery time (days)</label>');
     expect(page).toContain('name="lead"');
     expect(page).toContain('<th>Average daily sales</th>');
     expect(page).toContain('<th>Current stock</th>');
