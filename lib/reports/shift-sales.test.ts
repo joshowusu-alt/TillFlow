@@ -48,6 +48,17 @@ describe('new shift sales presentation', () => {
     expect(result.rows).toEqual([{label:'Cash',amountPence:3000,count:3},{label:'Card',amountPence:1500,count:2},{label:'Refunds',amountPence:-1300,count:2}]);
     expect(result.totalPence).toBe(3200);
   });
+  it('moves a corrected payment to the replacement method without duplicating revenue', () => {
+    const before = reconcile([sale(1000, [pay('CASH', 1000)])]);
+    const after = reconcile([sale(1000, [pay('CARD', 1000)])]);
+    expect(before.rows).toEqual([{label:'Cash',amountPence:1000,count:1}]);
+    expect(after.rows).toEqual([{label:'Card',amountPence:1000,count:1}]);
+    expect(after.totalPence).toBe(before.totalPence);
+  });
+  it('does not relabel a later debt payment as an amendment even when the invoice was amended', () => {
+    const result = reconcile([sale(1200, [pay('CASH',500),pay('TRANSFER',500,'LATER_CREDIT_COLLECTION'),pay('CARD',200,'UNCLASSIFIED')])]);
+    expect(result.rows).toEqual([{label:'Cash',amountPence:500,count:1},{label:'Card',amountPence:200,count:1},{label:'Customer balance',amountPence:500,count:1}]);
+  });
   it('reconciles returned credit even when refund is less than sale value', () => {
     expect(reconcile([sale(1000,[pay('CASH',400)],'RETURNED',400)]).totalPence).toBe(0);
   });

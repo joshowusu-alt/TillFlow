@@ -26,7 +26,7 @@ async function main() {
     await db.branch.create({data:{businessId,organizationId:org.id,storeId:store.id,name:store.name,code:'QA'}});
     const till = await db.till.create({data:{storeId:store.id,name:'Evidence till'}});
     const oldTill = await db.till.create({data:{storeId:store.id,name:'Earlier till'}});
-    const shift = await db.shift.create({data:{tillId:till.id,userId:owner.id,openedAt:cutoff,status:'OPEN',openKey:till.id,openingCashPence:2000,expectedCashPence:7000}});
+    const shift = await db.shift.create({data:{tillId:till.id,userId:owner.id,openedAt:cutoff,status:'OPEN',openKey:till.id,openingCashPence:2000,expectedCashPence:8500}});
     await db.shift.create({data:{tillId:oldTill.id,userId:owner.id,openedAt:new Date(+cutoff-1),closedAt:cutoff,status:'CLOSED',actualCashPence:0,expectedCashPence:0,variance:0}});
     const unit = await db.unit.create({data:{name:'Evidence unit',pluralName:'Evidence units'}});
     const values = [5000,4000,3000,2000,1000,500,400,300];
@@ -35,10 +35,12 @@ async function main() {
       const supplier = await db.supplier.create({data:{businessId,name:i===0?'Exceptionally long supplier name for mobile truncation and expansion':`Supplier ${i+1}`}});
       const product = await db.product.create({data:{businessId,name:`Evidence product ${i}`,preferredSupplierId:supplier.id,sellingPriceBasePence:amount,defaultCostBasePence:100,productUnits:{create:{unitId:unit.id,isBaseUnit:true,conversionToBase:1}}}});
       const method = ['CASH','MOBILE_MONEY','CARD','TRANSFER'][i%4];
+      const tenders = i===0 ? [{method:'CASH',amountPence:amount+500,receiptOrigin:'RECEIVED_AT_SALE'},{method:'CASH',amountPence:-500,receiptOrigin:'UNCLASSIFIED'}] : i===2 ? [{method:'CARD',amountPence:amount-500,receiptOrigin:'RECEIVED_AT_SALE'},{method:'CARD',amountPence:500,receiptOrigin:'UNCLASSIFIED'}] : [{method,amountPence:amount,receiptOrigin:'RECEIVED_AT_SALE'}];
       await db.salesInvoice.create({data:{businessId,storeId:store.id,tillId:till.id,shiftId:shift.id,cashierUserId:owner.id,transactionNumber:`SUP-SHIFT-${i}`,paymentStatus:'PAID',subtotalPence:amount,vatPence:0,totalPence:amount,createdAt:cutoff,
-        payments:{create:{businessId,method,amountPence:amount,status:'CONFIRMED',receiptOrigin:'RECEIVED_AT_SALE',receivedAt:cutoff}},
+        payments:{create:tenders.map(p=>({...p,businessId,status:'CONFIRMED',receivedAt:cutoff}))},
         lines:{create:{productId:product.id,unitId:unit.id,qtyBase:1,qtyInUnit:1,unitPricePence:amount,lineSubtotalPence:amount,lineVatPence:0,lineTotalPence:amount,lineCostPence:100,costBasis:'INVENTORY_VALUE_V1'}}}});
     }
+    await db.cashDrawerEntry.create({data:{businessId,storeId:store.id,tillId:till.id,shiftId:shift.id,createdByUserId:owner.id,cashierUserId:owner.id,entryType:'CASH_DEBTOR_PAYMENT',amountPence:500,createdAt:cutoff}});
     const context = await browser.newContext({viewport:{width:390,height:844},serviceWorkers:'block'});
     await context.route('**/*',r=>r.request().url().startsWith(base+'/')||r.request().url().startsWith('data:')?r.continue():r.abort());
     const page = await context.newPage();
@@ -63,9 +65,21 @@ async function main() {
     await expect(summary).toBeVisible();
     for(const label of ['Cash','MoMo','Card','Bank transfer']) await expect(summary.getByText(label,{exact:true})).toBeVisible();
     const report=await db.salesInvoice.aggregate({where:{businessId,shiftId:shift.id,paymentStatus:{notIn:['RETURNED','VOID']}},_sum:{totalPence:true}});
-    await expect(summary.getByText('Total sales this shift',{exact:true}).locator('..')).toContainText(`GH₵${(report._sum.totalPence/100).toFixed(2)}`);
+    const totalText=`GH₵${(report._sum.totalPence/100).toFixed(2)}`;
+    await expect(summary.getByText('Total sales this shift',{exact:true}).locator('..')).toContainText(totalText);
+    await expect(summary.getByText('Refunds',{exact:true})).toBeVisible();
+    await expect(summary.getByText('Customer debt collected in cash: GH₵5.00 (not counted in sales)',{exact:true})).toBeVisible();
     assert.ok(await summary.evaluate(el=>el.scrollWidth<=el.clientWidth+1 && el.getBoundingClientRect().right<=innerWidth+1));
     await summary.screenshot({path:'tmp/supplier-shift/close-shift-390.png'});
+    // The synthetic branch has exactly one shift containing sales in this period.
+    await page.goto(`${base}/reports/dashboard?period=custom&from=${day}&to=${day}&storeId=${store.id}`);
+    await expect(page.locator('[data-stage3b-hero]').filter({hasText:'Sales revenue'})).toContainText(totalText);
+    // Simulate persisted closed shift in the disposable fixture, not a live action.
+    await db.shift.update({where:{id:shift.id},data:{status:'CLOSED',openKey:null,closedAt:new Date(+cutoff+60000),actualCashPence:8500,variance:0}});
+    await page.goto(base+'/shifts');
+    await expect(page.getByRole('region',{name:'Sales this shift'})).toHaveCount(1);
+    await expect(page.getByRole('region',{name:'Sales this shift'})).toContainText(totalText);
+    await page.getByRole('region',{name:'Sales this shift'}).screenshot({path:'tmp/supplier-shift/owner-closed-shift-390.png'});
     await context.close();
   } finally { await browser.close(); await db.$disconnect(); }
 }
