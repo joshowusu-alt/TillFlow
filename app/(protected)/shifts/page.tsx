@@ -11,6 +11,7 @@ import StoreLinkConflictBanner from '@/components/StoreLinkConflictBanner';
 import EffectiveStoreBanner from '@/components/EffectiveStoreBanner';
 import { getOpenShiftsForUserInStore, getStoreTillOccupancy } from '@/lib/services/shifts';
 import ShiftClient from './ShiftClient';
+import { isShiftSalesEligible, summarizeShiftSales } from '@/lib/reports/shift-sales';
 
 function summarizeOpenShift(openShift: {
   id: string;
@@ -172,6 +173,24 @@ export default async function ShiftsPage(
         }))
     : [];
 
+  // Read only the selected branch and the shifts already visible to this user.
+  const summaryIds = [...new Set([...openShifts, ...(isManagerOrOwner ? [...recentShifts, ...storeOccupancy] : [])].filter(s => isShiftSalesEligible(s.openedAt)).map(s => s.id))];
+  const summaryRows = await prisma.shift.findMany({
+    where: { id: { in: summaryIds }, till: { storeId: store.id } },
+    select: { id: true, salesInvoices: {
+      where: { businessId: business.id, storeId: store.id },
+      select: { totalPence: true, paymentStatus: true, payments: { select: { method: true, amountPence: true, status: true, receiptOrigin: true } }, salesReturn: { select: { refundAmountPence: true } } },
+    }, cashDrawerEntries: { where: { entryType: 'CASH_DEBTOR_PAYMENT' }, select: { amountPence: true } } },
+  });
+  const salesBreakdowns = Object.fromEntries(summaryRows.map(row => {
+    try {
+      return [row.id, summarizeShiftSales(row.salesInvoices, row.cashDrawerEntries.reduce((sum, entry) => sum + entry.amountPence, 0))] as const;
+    } catch {
+      // An inconsistent historical import must never block the existing cash close.
+      return [row.id, { rows: [], totalPence: 0, cashDebtCollectedPence: 0, unavailable: true }] as const;
+    }
+  }));
+
   return (
     <div className="mx-auto max-w-4xl space-y-4 sm:space-y-5">
       <div className="flex flex-col gap-1 rounded-[1.5rem] border border-slate-200/80 bg-white/80 px-4 py-4 shadow-card backdrop-blur-xl sm:rounded-[1.75rem] sm:px-5 md:px-6 md:py-5">
@@ -209,6 +228,7 @@ export default async function ShiftsPage(
         openShifts={openShiftSummaries}
         occupiedTills={occupiedTills}
         otherOpenShifts={otherOpenShiftSummaries}
+        salesBreakdowns={salesBreakdowns}
         recentShifts={recentShifts.map((s) => ({
           id: s.id,
           tillName: s.till.name,

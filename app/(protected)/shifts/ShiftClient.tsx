@@ -12,6 +12,8 @@ import { computeCashHandover } from '@/lib/services/cash-handover';
 import { invalidLegacyCloseNote } from '@/lib/reliability/invalid-preview-shift-closures';
 import { isStaleOperationalStoreBlocked } from '@/lib/reliability/stale-operational-store-client';
 import { STALE_OPERATIONAL_STORE_MSG } from '@/lib/reliability/operational-store';
+import ShiftSalesBreakdown from '@/components/reports/ShiftSalesBreakdown';
+import type { ShiftSalesSummary } from '@/lib/reports/shift-sales';
 
 type Till = { id: string; name: string; active?: boolean };
 
@@ -111,6 +113,7 @@ type Props = {
   occupiedTills?: OccupiedTill[];
   otherOpenShifts?: OtherOpenShift[];
   recentShifts: RecentShift[];
+  salesBreakdowns?: Record<string, ShiftSalesSummary>;
   currency: string;
   userRole?: string;
   currentUserId?: string;
@@ -139,6 +142,7 @@ export default function ShiftClient({
   occupiedTills,
   otherOpenShifts = [],
   recentShifts,
+  salesBreakdowns = {},
   currency,
   userRole,
   currentUserId,
@@ -230,6 +234,7 @@ export default function ShiftClient({
   }, [showCloseModal]);
 
   type ClosedSummary = {
+    salesBreakdown?: ShiftSalesSummary;
     tillName: string;
     salesCount: number;
     cashSalesPence: number;
@@ -346,6 +351,7 @@ export default function ShiftClient({
     // Capture summary before data disappears on refresh
     const openedAtMs = new Date(shiftToClose.openedAt).getTime();
     const summarySnapshot: ClosedSummary = {
+      salesBreakdown: salesBreakdowns[shiftToClose.id],
       tillName: shiftToClose.till.name,
       salesCount: shiftToClose.salesCount,
       cashSalesPence: shiftToClose.cashByType?.CASH_SALE ?? 0,
@@ -786,6 +792,7 @@ export default function ShiftClient({
                 <div className="text-[10px] text-black/40">Counted: {formatMoney(closedSummary.actualCashPence, currency)}</div>
               </div>
             </div>
+            {closedSummary.salesBreakdown && <ShiftSalesBreakdown summary={closedSummary.salesBreakdown} currency={currency} />}
           </div>
         )}
       {freeTills.length > 0 ? (
@@ -924,6 +931,7 @@ export default function ShiftClient({
                         )}
                       </div>
                     </div>
+                    {!isOpen && salesBreakdowns[shift.id] && <ShiftSalesBreakdown summary={salesBreakdowns[shift.id]} currency={currency} />}
                   </div>
                 );
               })}
@@ -988,6 +996,7 @@ export default function ShiftClient({
                             Investigate
                           </Link>
                         ) : null}
+                        {shift.status === 'CLOSED' && salesBreakdowns[shift.id] && <details className="mt-2"><summary className="cursor-pointer text-accent">Sales breakdown</summary><ShiftSalesBreakdown summary={salesBreakdowns[shift.id]} currency={currency} /></details>}
                       </td>
                     </tr>
                   ))}
@@ -1249,6 +1258,7 @@ export default function ShiftClient({
               )}
             </div>
 
+            {salesBreakdowns[shiftToClose.id] && <ShiftSalesBreakdown summary={salesBreakdowns[shiftToClose.id]} currency={currency} />}
             <div className="mt-4">
               <label className="label" htmlFor="close-shift-notes">Notes (optional)</label>
               <textarea
