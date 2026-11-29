@@ -16,6 +16,7 @@ export function buildMix(rows: { name: string; value: number }[], expandLargeOth
 }
 
 export function SalesMixChart({ title, rows, currency, compact = false, supplierView = false }: { title: string; compact?: boolean; supplierView?: boolean; rows: { name: string; value: number }[]; currency: string }) {
+  const [expandedName, setExpandedName] = useState<number | null>(null);
   const slices = buildMix(rows, supplierView);
   const palette = supplierView ? supplierColours : colours;
   const grouped = rows.filter(row => row.value > 0).length > (slices?.length ?? 0);
@@ -30,7 +31,16 @@ export function SalesMixChart({ title, rows, currency, compact = false, supplier
         {slices.map((row, i) => { const share = row.value / total * 100; const start = offset; offset += share; return <circle key={i} cx="60" cy="60" r="43" fill="none" stroke={palette[i]} strokeWidth="19" pathLength="100" strokeDasharray={`${share} ${100 - share}`} strokeDashoffset={-start} transform="rotate(-90 60 60)"><title>{`${row.name}: ${formatMoney(row.value, currency)} (${share.toFixed(1)}%)`}</title></circle>; })}
         <text x="60" y="58" textAnchor="middle" fontSize="10" fill="#475569">Sales mix</text><text x="60" y="72" textAnchor="middle" fontSize="13" fontWeight="700" fill="#172033">100%</text>
       </svg>
-      <ul className="min-w-0 space-y-3 text-sm">{slices.map((row, i) => <li key={i} className="flex min-w-0 flex-wrap justify-between gap-x-3 gap-y-1"><span className="min-w-0 break-words [overflow-wrap:anywhere]"><span aria-hidden="true" className="mr-2 inline-block h-2.5 w-2.5 rounded-full" style={{ backgroundColor: palette[i] }} />{row.name}</span><span className="tabular-nums">{formatMoney(row.value, currency)} · {(row.value / total * 100).toFixed(1)}%</span></li>)}</ul>
+      <ul className="min-w-0 space-y-3 text-sm">{slices.map((row, i) => supplierView ? (
+        <li key={i} className="grid min-w-0 gap-1">
+          <button type="button" aria-expanded={expandedName === i} title={row.name} onClick={() => setExpandedName(expandedName === i ? null : i)} className="flex min-w-0 items-center gap-2 text-left">
+            <span aria-hidden="true" className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: palette[i] }} />
+            <span className="min-w-0 truncate">{row.name}</span>
+          </button>
+          {expandedName === i && <span className="min-w-0 break-words pl-4 [overflow-wrap:anywhere]">{row.name}</span>}
+          <span className="text-right tabular-nums">{formatMoney(row.value, currency)} · {(row.value / total * 100).toFixed(1)}%</span>
+        </li>
+      ) : <li key={i} className="flex min-w-0 flex-wrap justify-between gap-x-3 gap-y-1"><span className="min-w-0 break-words [overflow-wrap:anywhere]"><span aria-hidden="true" className="mr-2 inline-block h-2.5 w-2.5 rounded-full" style={{ backgroundColor: palette[i] }} />{row.name}</span><span className="tabular-nums">{formatMoney(row.value, currency)} · {(row.value / total * 100).toFixed(1)}%</span></li>)}</ul>
     </div>
     {grouped ? <p className="mt-3 text-xs text-slate-600">{supplierView ? `Top ${slices.length - 1} suppliers shown. The rest are grouped as Other.` : 'Five largest shares shown separately; Other includes every remaining positive value. The table keeps all records.'}</p> : null}
   </figure>;

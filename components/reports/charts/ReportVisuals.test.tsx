@@ -1,8 +1,25 @@
 import { describe, expect, it } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { buildMix, SalesMixChart, TrendLine, PeriodComparisonChart } from './ReportVisuals';
 
 describe('report chart truthfulness', () => {
+  it('uses uniform supplier rows and reveals a long name on tap without changing amounts', () => {
+    const name = 'A very long supplier name that needs room on a phone';
+    render(<SalesMixChart title="Share of supplier sales" currency="GHS" supplierView rows={[
+      { name: 'Short', value: 1000 }, { name, value: 3000 }, { name: 'Middle', value: 2000 },
+      ...Array.from({length: 5}, (_, i) => ({name: `Small ${i}`, value: 100}))
+    ]} />);
+    const rows = screen.getAllByRole('listitem');
+    expect(rows.map(row => within(row).getByRole('button').textContent)).toEqual([name, 'Middle', 'Short', 'Small 0', 'Small 1', 'Other']);
+    expect(rows.every(row => row.className.includes('grid'))).toBe(true);
+    const button = within(rows[0]).getByRole('button');
+    expect(button.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(button);
+    expect(button.getAttribute('aria-expanded')).toBe('true');
+    expect(within(rows[0]).getAllByText(name)).toHaveLength(2);
+    expect(within(rows[0]).getByText('GH₵30.00 · 46.2%')).toBeTruthy();
+    expect(screen.getByText('Top 5 suppliers shown. The rest are grouped as Other.')).toBeTruthy();
+  });
   it('keeps every amount when grouping a long tail', () => {
     const rows = Array.from({ length: 12 }, (_, i) => ({ name: `Category ${i}`, value: i * 100 }));
     const mix = buildMix(rows)!;
