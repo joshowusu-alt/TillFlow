@@ -7,7 +7,7 @@ export default function ShiftSalesBreakdown({ summary, currency }: { summary: Sh
     <h3 className="font-semibold text-ink">Sales this shift</h3>
     <dl className="mt-2 space-y-2">
       {summary.rows.map(row => <div key={row.label} className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2">
-        <dt className="min-w-0 break-words">{row.label}<span className="block text-xs text-slate-500">{row.count} {row.count === 1 ? 'sale' : 'sales'}</span></dt>
+        <dt className="min-w-0 break-words"><span>{row.label}</span><span className="block text-xs text-slate-500">{row.count} {row.count === 1 ? 'sale' : 'sales'}</span></dt>
         <dd className="text-right font-semibold tabular-nums">{formatMoney(row.amountPence, currency)}</dd>
       </div>)}
       <div className="flex flex-wrap justify-between gap-2 border-t border-slate-200 pt-2 font-bold"><dt>Total sales this shift</dt><dd>{formatMoney(summary.totalPence, currency)}</dd></div>
