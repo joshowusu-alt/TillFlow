@@ -59,7 +59,8 @@ async function main() {
     const name=rows.first().getByRole('button');
     await expect(name).toHaveAttribute('aria-expanded','false');
     assert.ok(await name.locator('span').last().evaluate(el=>el.scrollWidth>el.clientWidth));
-    await chart.screenshot({path:'tmp/supplier-shift/supplier-legend-390.png'});
+    await rows.first().evaluate(el=>el.closest('ul').scrollIntoView({block:'center'}));
+    await page.screenshot({path:'tmp/supplier-shift/supplier-legend-390.png'});
     await name.click();
     await expect(name).toHaveAttribute('aria-expanded','true');
     await page.goto(base+'/shifts');
@@ -75,7 +76,9 @@ async function main() {
     await expect(summary.getByText('Refunds',{exact:true})).toBeVisible();
     await expect(summary.getByText('Customer debt collected in cash: GH₵5.00 (not counted in sales)',{exact:true})).toBeVisible();
     assert.ok(await summary.evaluate(el=>el.scrollWidth<=el.clientWidth+1 && el.getBoundingClientRect().right<=innerWidth+1));
-    await summary.screenshot({path:'tmp/supplier-shift/close-shift-390.png'});
+    await summary.evaluate(el=>el.scrollIntoView({block:'center'}));
+    assert.ok(await summary.evaluate(el=>{const r=el.getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight;}),'Close shift breakdown must fit fully within the phone viewport after scrolling');
+    await page.screenshot({path:'tmp/supplier-shift/close-shift-390.png'});
     // The synthetic branch has exactly one shift containing sales in this period.
     // Trading's unrelated money-received widget uses Postgres-only SQL and
     // cannot render on this SQLite CI database. Exercise the exact existing
