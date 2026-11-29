@@ -866,7 +866,9 @@ async function run() {
     for (const width of [390, 1920]) {
       await page.setViewportSize({ width, height: 900 });
       await page.goto(`${BASE_URL}/reports/sales-by-supplier`, { waitUntil: 'networkidle' });
-      const viewProducts = page.getByRole('link', { name: /^View products for / }).first();
+      // The ranked chart also links to product drill-down; this existing
+      // geometry assertion specifically verifies the detailed supplier cards.
+      const viewProducts = page.locator('[data-supplier-sale-row]').getByRole('link', { name: /^View products for / }).first();
       await viewProducts.waitFor({ state: 'visible' });
       const geometry = await viewProducts.evaluate(el => {
         const row = el.closest('[data-supplier-sale-row]');
