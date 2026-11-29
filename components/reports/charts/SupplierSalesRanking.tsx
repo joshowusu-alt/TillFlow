@@ -21,7 +21,7 @@ function ShareRow({ name, value, total, currency, colour, disclosure = false }: 
   const share = value / total * 100;
   return <>
     <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-2">
-      <span className="min-w-0 break-words font-medium leading-tight text-ink [overflow-wrap:anywhere]">{name}</span>
+      <span title={name} className="line-clamp-2 min-w-0 break-words font-medium leading-tight text-ink [overflow-wrap:anywhere]">{name}</span>
       <span className="flex min-w-0 items-start gap-1.5 text-right font-semibold leading-tight tabular-nums text-ink">
         <span className="max-w-[45vw] break-words [overflow-wrap:anywhere] sm:max-w-none">{formatMoney(value, currency)}</span>
         <span aria-hidden="true" className="shrink-0 text-slate-500">{disclosure ? '⌄' : '›'}</span>
