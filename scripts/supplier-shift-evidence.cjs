@@ -29,6 +29,11 @@ async function main() {
     const shift = await db.shift.create({data:{tillId:till.id,userId:owner.id,openedAt:cutoff,status:'OPEN',openKey:till.id,openingCashPence:2000,expectedCashPence:8500}});
     await db.shift.create({data:{tillId:oldTill.id,userId:owner.id,openedAt:new Date(+cutoff-1),closedAt:cutoff,status:'CLOSED',actualCashPence:0,expectedCashPence:0,variance:0}});
     const unit = await db.unit.create({data:{name:'Evidence unit',pluralName:'Evidence units'}});
+    // Trading also reads the chart of accounts; use the same minimal posted
+    // report fixture accounts as the existing report evidence job.
+    for (const [code,name,type] of [['1000','Cash','ASSET'],['1010','Bank','ASSET'],['1100','Accounts receivable','ASSET'],['1200','Inventory','ASSET'],['2100','VAT payable','LIABILITY'],['4000','Sales','INCOME'],['5000','Cost of goods sold','EXPENSE']]) {
+      await db.account.create({data:{businessId,code,name,type}});
+    }
     const values = [5000,4000,3000,2000,1000,500,400,300];
     for (let i=0;i<values.length;i++) {
       const amount = values[i];
@@ -73,7 +78,13 @@ async function main() {
     await summary.screenshot({path:'tmp/supplier-shift/close-shift-390.png'});
     // The synthetic branch has exactly one shift containing sales in this period.
     await page.goto(`${base}/reports/dashboard?period=custom&from=${day}&to=${day}&storeId=${store.id}`);
-    await expect(page.locator('[data-stage3b-hero]').filter({hasText:'Sales revenue'})).toContainText(totalText);
+    try {
+      await expect(page.locator('[data-stage3b-hero]').filter({hasText:'Sales revenue'})).toContainText(totalText,{timeout:30000});
+    } catch (error) {
+      await page.screenshot({path:'tmp/supplier-shift/trading-diagnostic-390.png',fullPage:true});
+      console.error('Synthetic Trading view:',(await page.locator('body').innerText()).slice(0,2500));
+      throw error;
+    }
     // Simulate persisted closed shift in the disposable fixture, not a live action.
     await db.shift.update({where:{id:shift.id},data:{status:'CLOSED',openKey:null,closedAt:new Date(+cutoff+60000),actualCashPence:8500,variance:0}});
     await page.goto(base+'/shifts');
