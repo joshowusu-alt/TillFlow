@@ -43,7 +43,7 @@ export function summarizeShiftSales(invoices: ShiftSalesInvoice[], cashDebtColle
     const gross = invoice.totalPence + amendmentRefund;
     let remaining = gross;
     for (const p of salePayments.filter(p => p.amountPence > 0)) {
-      add(labels[p.method] ?? p.method.replaceAll('_', ' '), p.amountPence);
+      add(labels[p.method] ?? p.method.replace(/_/g, ' '), p.amountPence);
       remaining -= p.amountPence;
     }
     // A rejected or corrupt allocation must not be dressed up as customer debt.
