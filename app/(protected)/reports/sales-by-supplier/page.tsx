@@ -1,4 +1,4 @@
-import { SalesMixChart } from '@/components/reports/charts/ReportVisuals';
+import SupplierSalesRanking from '@/components/reports/charts/SupplierSalesRanking';
 import { notFound } from 'next/navigation';
 import Link from 'next/link';
 import ReportsDestinationHead from '@/components/reports/ReportsDestinationHead';
@@ -248,7 +248,7 @@ export default async function SalesBySupplierPage(
       ) : null}
 
       {/* Drill-down: product breakdown for a specific supplier */}
-      {!isDrillDown ? <SalesMixChart title="Share of supplier sales" supplierView currency={business.currency} rows={report.rows.map(row => ({ name: row.supplierName, value: row.totalRevenuePence }))} /> : null}
+      {!isDrillDown ? <SupplierSalesRanking currency={business.currency} rows={report.rows.map(row => ({ id: row.supplierId, name: row.supplierName, value: row.totalRevenuePence, href: reportHref({ period: periodInputValue, from: fromInputValue, to: toInputValue, supplierId: row.supplierId }) }))} /> : null}
       {isDrillDown ? (
         <div className="space-y-4">
           {/* Supplier summary */}
