@@ -15,8 +15,8 @@ export type ShiftSalesSummary = {
   unavailable?: boolean;
 };
 
-// Draft activation boundary. Set to the agreed release instant in the final
-// release candidate, re-run CI, and never change it on later deployments.
+// Permanent activation boundary. Shifts opened at or after this instant
+// show the breakdown; later deployments must not change it.
 export const SHIFT_SALES_ACTIVATION = '2026-11-30T00:00:00.000Z';
 export function isShiftSalesEligible(openedAt: Date) {
   return openedAt.getTime() >= Date.parse(SHIFT_SALES_ACTIVATION);
