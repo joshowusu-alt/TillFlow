@@ -48,9 +48,11 @@ async function main() {
       await page.goto(`${base}/reports/sales-by-supplier?period=custom&from=2026-11-01&to=2026-11-29&storeId=${store.id}`);
       const chart=page.locator('[data-supplier-ranking]');
       await expect(chart).toBeVisible();
-      const top=chart.locator(':scope > ul > li');
+      const top=chart.locator('[data-supplier-ranking-list] > ul > li');
       await expect(top).toHaveCount(5);
-      await expect(chart.locator('figcaption')).toContainText(format(total));
+      const doughnut=chart.locator('[data-supplier-doughnut]');
+      await expect(doughnut).toBeVisible();
+      await expect(doughnut.locator('[data-supplier-doughnut-total]')).toHaveText(format(total));
       assert.deepEqual(await top.evaluateAll(rows=>rows.map(r=>Number(r.dataset.supplierValue))),ordered.slice(0,5).map(r=>r.value));
       for(let i=0;i<5;i++){
         await expect(top.nth(i)).toContainText(format(ordered[i].value));
@@ -60,9 +62,11 @@ async function main() {
       const other=chart.locator('[data-supplier-other]');
       await expect(other).toContainText(format(ordered.slice(5).reduce((s,r)=>s+r.value,0)));
       assert.equal(await chart.locator('details').evaluate(e=>e.open),false);
-      const geometry=await chart.evaluate(e=>({width:e.clientWidth,scroll:e.scrollWidth,height:e.getBoundingClientRect().height,viewport:innerWidth,page:document.documentElement.scrollWidth,rows:[...e.querySelectorAll(':scope > ul > li')].map(r=>r.getBoundingClientRect().height)}));
+      assert.deepEqual(await doughnut.locator('circle').evaluateAll(slices=>slices.map(s=>Number(s.getAttribute('data-supplier-slice-value')))),[...ordered.slice(0,5).map(r=>r.value),ordered.slice(5).reduce((s,r)=>s+r.value,0)]);
+      const geometry=await chart.evaluate(e=>{const d=e.querySelector('[data-supplier-doughnut]').getBoundingClientRect(),l=e.querySelector('[data-supplier-ranking-list]').getBoundingClientRect();return {width:e.clientWidth,scroll:e.scrollWidth,height:e.getBoundingClientRect().height,viewport:innerWidth,page:document.documentElement.scrollWidth,rows:[...e.querySelectorAll('[data-supplier-ranking-list] > ul > li')].map(r=>r.getBoundingClientRect().height),doughnut:{left:d.left,right:d.right,top:d.top,bottom:d.bottom,width:d.width},ranking:{left:l.left,top:l.top}}});
       assert.ok(geometry.scroll<=geometry.width+1&&geometry.page<=geometry.viewport+1,JSON.stringify(geometry));
       assert.ok(geometry.rows.every(h=>h<=80),JSON.stringify(geometry));
+      assert.ok(geometry.doughnut.width<=176 && (width<640?geometry.doughnut.bottom<=geometry.ranking.top+1:geometry.doughnut.right<=geometry.ranking.left+1),JSON.stringify(geometry));
       await chart.evaluate(e=>e.scrollIntoView({block:'center',behavior:'instant'}));
       await expect.poll(()=>chart.evaluate(e=>e.getBoundingClientRect().top)).toBeGreaterThanOrEqual(0);
       await chart.screenshot({path:`tmp/supplier-ranking/ranking-${width}.png`,animations:'disabled'});

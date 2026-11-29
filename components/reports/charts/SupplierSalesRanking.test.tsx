@@ -37,12 +37,19 @@ describe('supplier ranking', () => {
     expect(within(remaining).getAllByRole('link')).toHaveLength(3);
     expect(within(remaining).getByRole('link',{name:/Extremely long supplier/})).toHaveAttribute('href', rows[5].href);
     expect(within(remaining).getByText('3.1%')).toBeTruthy();
-    expect(container.querySelector('svg')).toBeNull();
+    const doughnut = screen.getByRole('img',{name:/Supplier sales distribution/});
+    expect(doughnut).toHaveTextContent('GH₵162.00');
+    const slices = [...doughnut.querySelectorAll('circle')];
+    expect(slices.map(slice=>Number(slice.getAttribute('data-supplier-slice-value')))).toEqual([5000,4000,3000,2000,1000,1200]);
+    expect(slices.reduce((sum,slice)=>sum+Number(slice.getAttribute('data-supplier-slice-value')),0)).toBe(16200);
+    const bars = [...main.querySelectorAll<HTMLElement>('[data-supplier-share-bar]'),details.querySelector<HTMLElement>('summary [data-supplier-share-bar]')!];
+    expect(slices.map(slice=>slice.getAttribute('stroke'))).toEqual(bars.map(bar=>bar.style.backgroundColor).map(colour=>colour.startsWith('rgb')?'#'+colour.match(/\d+/g)!.map(n=>Number(n).toString(16).padStart(2,'0')).join(''):colour));
   });
 
   it('does not invent sales for empty, negative or invalid selections', () => {
     const { rerender } = render(<SupplierSalesRanking rows={make([0])} currency="GHS" />);
     expect(screen.getByText(/no sales in this selection/)).toBeTruthy();
+    expect(screen.queryByRole('img')).toBeNull();
     rerender(<SupplierSalesRanking rows={make([1000,-1])} currency="GHS" />);
     expect(screen.getByText(/Sales include negative amounts/)).toBeTruthy();
     expect(buildSupplierRanking(make([Infinity]))).toBeNull();
