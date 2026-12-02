@@ -133,6 +133,38 @@ describe('processOfflineSale — offline lifecycle', () => {
     expect(mockCreateSale.mock.calls[0][0].bypassOpenTillRequirement).toBeUndefined();
   });
 
+  it('passes GH₵60 tender and GH₵12 change through a GH₵48 cash queue', async () => {
+    const payload = await makePayload({
+      cashReceivedPence: 6000, changeDuePence: 1200,
+      payments: [{ method: 'CASH', amountPence: 4800 }],
+      lines: [{ ...baseFields().lines[0], qtyInUnit: 1, unitPricePence: 4800, lineSubtotalPence: 4800 }],
+    });
+    mockCreateSale.mockResolvedValue({ id: 'invoice', cashReceivedPence: 6000, changeDuePence: 1200 });
+    expect(await processOfflineSale(payload, USER)).toMatchObject({ success: true, invoiceId: 'invoice' });
+    expect(mockCreateSale).toHaveBeenCalledWith(expect.objectContaining({
+      cashReceivedPence: 6000, changeDuePence: 1200,
+      payments: [expect.objectContaining({ method: 'CASH', amountPence: 4800 })],
+    }));
+  });
+
+  it('acknowledges an already committed online cash attempt without another write', async () => {
+    const payload = await makePayload({
+      idempotencyKey: 'same-attempt', cashReceivedPence: 6000, changeDuePence: 1200,
+      payments: [{ method: 'CASH', amountPence: 4800 }],
+    });
+    prismaMock.salesInvoice.findFirst.mockResolvedValue({
+      ...payload, id: 'committed', lines: payload.lines, payments: payload.payments,
+    });
+    expect(await processOfflineSale(payload, USER)).toMatchObject({ success: true, status: 'already_synced', invoiceId: 'committed' });
+    expect(mockCreateSale).not.toHaveBeenCalled();
+  });
+
+  it('rejects inconsistent tender and change before writing', async () => {
+    const payload = await makePayload({ cashReceivedPence: 6000, changeDuePence: 1200 });
+    expect(await processOfflineSale(payload, USER)).toEqual({ success: false, status: 'rejected', reason: 'invalid_cash_tender' });
+    expect(mockCreateSale).not.toHaveBeenCalled();
+  });
+
   it('keeps an off-day replay for review and passes the recorded sale time', async () => {
     const captured = new Date(Date.now() - 60 * 60_000);
     mockCreateSale.mockRejectedValueOnce(new Error('Fufu is not available on that day.'));

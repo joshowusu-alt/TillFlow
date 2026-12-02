@@ -71,7 +71,8 @@ import {
   getPosTillStorageKey,
 } from '@/lib/business-scope';
 import { DISCOUNT_REASON_CODES } from '@/lib/fraud/reason-codes';
-import { queueOfflineSale } from '@/lib/offline';
+import { getPendingSales, queueOfflineSale } from '@/lib/offline';
+import { canCaptureCashOffline, isPosTransportError, withPosCheckoutTimeout } from '@/lib/payments/pos-offline-fallback';
 import { useNetworkStatus } from '@/hooks/useNetworkStatus';
 import { usePosCustomers, type PosCustomerOption } from '@/hooks/usePosCustomers';
 import { CustomerScreenLauncher } from '@/components/pos/CustomerScreenLauncher';
@@ -230,6 +231,25 @@ export default function PosClient({
   );
   const [saleAttemptId, setSaleAttemptId] = useState(nextSaleAttemptId);
   const [ambiguousFailure, setAmbiguousFailure] = useState(false);
+  const [cashQueueRetry, setCashQueueRetry] = useState(false);
+  const [pendingSyncCount, setPendingSyncCount] = useState(0);
+  useEffect(() => {
+    let active = true;
+    const refresh = async () => {
+      try {
+        const pending = await getPendingSales(business.id);
+        if (active) setPendingSyncCount(pending.length);
+      } catch { /* Retain the last known count. */ }
+    };
+    void refresh();
+    const interval = window.setInterval(refresh, 2000);
+    window.addEventListener('pos:offline-sale-queued', refresh);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+      window.removeEventListener('pos:offline-sale-queued', refresh);
+    };
+  }, [business.id]);
   const saleIdentityRef = useRef<string>('');
   const saleAttemptRestoredRef = useRef(false);
   const [saleAttemptReady, setSaleAttemptReady] = useState(false);
@@ -1270,6 +1290,10 @@ export default function PosClient({
 
   const handleCompleteSale = async () => {
     if (!canSubmit || isCompletingSale) return;
+    if (cashQueueRetry && saleIdentityRef.current !== saleIdentity) {
+      setSaleError('Restore the original checkout details before retrying this sale.');
+      return;
+    }
     const offDayLine = cartDetails.find((line) => !isDishAvailableToday(line.product.food));
     if (offDayLine) {
       setSaleError(`${offDayLine.product.name} is not available today. Remove it to finish the sale.`);
@@ -1288,6 +1312,7 @@ export default function PosClient({
 
     beginCompletion();
     setAmbiguousFailure(false);
+    setCashQueueRetry(false);
 
     const saleSnapshot = createSaleCompletionSnapshot<CartLine, ProductDto, 'PAID' | 'PART_PAID' | 'UNPAID', PaymentMethod, DiscountType, CollectionNetwork, MomoCollectionState>({
       productOptions,
@@ -1326,7 +1351,7 @@ export default function PosClient({
     try {
       // Do not wait for a server action that cannot be reached offline.
       if (!navigator.onLine) throw new TypeError('Offline: skip fetch');
-      const result = await completeSaleAction({
+      const result = await withPosCheckoutTimeout(completeSaleAction({
         storeId: store.id,
         tillId,
         cart: JSON.stringify(saleSnapshot.cart.map((line) => {
@@ -1359,7 +1384,7 @@ export default function PosClient({
         momoCollectionId: momoCollectionId || undefined,
         momoPayerMsisdn: paymentStatus === 'UNPAID' ? undefined : (momoPayerMsisdn.trim() || undefined),
         momoNetwork,
-      });
+      }));
 
       if (result.success) {
         const { receiptId, totalPence, transactionNumber } = result.data;
@@ -1385,14 +1410,20 @@ export default function PosClient({
         setSaleError(result.error);
       }
     } catch (err) {
-      if (!navigator.onLine || (err instanceof TypeError && err.message.includes('fetch'))) {
+      if (!navigator.onLine || isPosTransportError(err)) {
+        if (!cashOfflineEligible || !boundShiftId || !cashierUserId ||
+            submitCashPaid <= 0 || Math.round(cashTenderedValue) - Math.round(changeDue) !== submitCashPaid) {
+          setAmbiguousFailure(true);
+          setSaleError('Reconnect to finish this sale.');
+          return;
+        }
         try {
           const offlineId = await queueOfflineSale({
             businessId: business.id,
             storeId: store.id,
             tillId,
-            shiftId: openShifts?.find(shift => shift.tillId === tillId)?.shiftId ?? window.localStorage.getItem(`pos.capture.shift.${business.id}.${tillId}`),
-            cashierUserId: cashierUserId ?? window.localStorage.getItem(`pos.capture.cashier.${business.id}`),
+            shiftId: boundShiftId,
+            cashierUserId,
             customerId: saleSnapshot.customerId || null,
             paymentStatus,
             lines: saleSnapshot.cart.map((l) => {
@@ -1428,6 +1459,8 @@ export default function PosClient({
             }),
             orderDiscountType,
             orderDiscountValue: orderDiscountInput,
+            cashReceivedPence: Math.max(0, Math.round(cashTenderedValue)),
+            changeDuePence: Math.max(0, Math.round(changeDue)),
             createdAt: new Date().toISOString(),
             localSaleTime: new Date().toISOString(),
             idempotencyKey: saleAttemptId,
@@ -1441,9 +1474,11 @@ export default function PosClient({
           setSaleAttemptId(nextSaleAttemptId());
           barcodeRef.current?.focus();
           showSaleSuccess({ receiptId: offlineId, totalPence: totalDue, transactionNumber: '(Queued offline)' }, 4000);
+          window.dispatchEvent(new Event('pos:offline-sale-queued'));
         } catch {
           setAmbiguousFailure(true);
-          setSaleError('Could not confirm this sale. The cart was kept — retry carefully to avoid a duplicate.');
+          setCashQueueRetry(true);
+          setSaleError('Not saved. Keep this cart and try again.');
         }
       } else {
         setAmbiguousFailure(true);
@@ -1567,10 +1602,16 @@ export default function PosClient({
     openShiftTillIds.includes(tillId);
   const selectedOpenShift = openShifts?.find((shift) => shift.tillId === tillId);
   const boundShiftId = selectedOpenShift?.shiftId ?? '';
+  const cashOfflineEligible = canCaptureCashOffline({
+    paymentStatus, paymentMethods, customerId,
+    loyaltyPoints: loyaltyRedemption.pointsToRedeem,
+    references: [cardRef, transferRef, momoRef, momoPayerMsisdn, momoCollectionId || ''],
+    requiresApproval: requiresDiscountApproval,
+  });
   const offlineShiftReady = online || Boolean(boundShiftId && cashierUserId);
   // An earlier uncertain online submission must be retried online under its
   // original identity, not converted to a new offline capture.
-  const offlineAttemptReady = online || !ambiguousFailure;
+  const offlineAttemptReady = online || (cashOfflineEligible && (!ambiguousFailure || cashQueueRetry));
   const canSubmit = Boolean(
     saleAttemptReady &&
     checkoutExtrasReady &&
@@ -1638,6 +1679,9 @@ export default function PosClient({
     if (!offlineShiftReady && tillReady) {
       issues.push({ tone: 'warning', message: 'Reconnect to confirm the open till and cashier before recording sales.' });
     }
+    if (!online && !cashOfflineEligible) {
+      issues.unshift({ tone: 'warning', message: 'Reconnect to finish this sale.' });
+    }
     if (needsMomoConfirmation && !momoConfirmed) {
       issues.push({ tone: 'success', message: 'MoMo will be recorded manually. Confirm payment on the customer phone before completion.' });
     }
@@ -1654,13 +1698,13 @@ export default function PosClient({
       issues.push({ tone: 'warning', message: 'Choose a due date or No due date for credit sales.' });
     }
     if (ambiguousFailure) {
-      issues.push({ tone: 'warning', message: online ? 'Previous submission was unclear. Confirm before retrying.' : 'Previous sale outcome is unclear. Reconnect and check the receipt before retrying.' });
+      issues.push({ tone: 'warning', message: online ? 'Previous submission was unclear. Confirm before retrying.' : cashQueueRetry ? 'Retry the same sale to save it locally, or reconnect.' : 'Previous sale outcome is unclear. Reconnect and check the receipt before retrying.' });
     }
     if (!unpaidValid) issues.push({ tone: 'warning', message: 'Remove payments before recording an unpaid sale.' });
     if (paymentStatus !== 'UNPAID' && paymentMethods.length === 0) issues.push({ tone: 'warning', message: 'Choose a payment method.' });
     if (!cart.length) issues.push({ tone: 'warning', message: 'Add an item to the cart.' });
     return issues;
-  }, [ambiguousFailure, business.foodBusiness, cart.length, checkoutExtrasReady, checkoutLoading, checkoutUnavailable, customerId, customersUnavailable, discountApprovalReady, dueDateReady, fullyPaid, hasPaymentError, momoConfirmed, needsMomoConfirmation, offlineShiftReady, online, openShiftTillIds.length, partPaidValid, paymentMethods.length, paymentStatus, requiresCustomer, requiresDiscountApproval, saleAttemptReady, tenderMalformed, tillReady, tillSelected, tills.length, unpaidValid]);
+  }, [ambiguousFailure, business.foodBusiness, cart.length, cashOfflineEligible, cashQueueRetry, checkoutExtrasReady, checkoutLoading, checkoutUnavailable, customerId, customersUnavailable, discountApprovalReady, dueDateReady, fullyPaid, hasPaymentError, momoConfirmed, needsMomoConfirmation, offlineShiftReady, online, openShiftTillIds.length, partPaidValid, paymentMethods.length, paymentStatus, requiresCustomer, requiresDiscountApproval, saleAttemptReady, tenderMalformed, tillReady, tillSelected, tills.length, unpaidValid]);
   const primaryCheckoutIssue = checkoutIssues.find((issue) => issue.tone === 'warning') ?? checkoutIssues[0] ?? null;
   const errorParam = searchParams?.get('error');
   const selectedTillName = tills.find((till) => till.id === tillId)?.name ?? null;
@@ -1742,6 +1786,12 @@ export default function PosClient({
         momoRef,
         dueDate,
         dueDateDecision,
+        orderDiscountType,
+        orderDiscountInput,
+        loyaltyPoints: loyaltyRedemption.pointsToRedeem,
+        momoPayerMsisdn,
+        momoCollectionId,
+        momoNetwork,
       }),
     [
       tillId,
@@ -1758,6 +1808,12 @@ export default function PosClient({
       momoRef,
       dueDate,
       dueDateDecision,
+      orderDiscountType,
+      orderDiscountInput,
+      loyaltyRedemption.pointsToRedeem,
+      momoPayerMsisdn,
+      momoCollectionId,
+      momoNetwork,
     ],
   );
 
@@ -1767,11 +1823,11 @@ export default function PosClient({
       saleIdentityRef.current = saleIdentity;
       return;
     }
-    if (saleIdentityRef.current === saleIdentity || isCompletingSale) return;
+    if (saleIdentityRef.current === saleIdentity || isCompletingSale || cashQueueRetry) return;
     saleIdentityRef.current = saleIdentity;
     setSaleAttemptId(nextSaleAttemptId());
     setAmbiguousFailure(false);
-  }, [cartHydrated, isCompletingSale, saleIdentity]);
+  }, [cartHydrated, isCompletingSale, saleIdentity, cashQueueRetry]);
 
   useEffect(() => {
     const node = checkoutCardRef.current;
@@ -2202,6 +2258,11 @@ export default function PosClient({
           className="pos-sale-form space-y-4"
           ref={formRef}
         >
+          {pendingSyncCount > 0 && (
+            <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-900">
+              {pendingSyncCount} {pendingSyncCount === 1 ? 'sale' : 'sales'} waiting to sync
+            </div>
+          )}
 
           {/* Success toast */}
           {saleSuccess && (

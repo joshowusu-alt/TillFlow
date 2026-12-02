@@ -1,6 +1,7 @@
 'use client';
 
 import { openDB, type IDBPDatabase } from 'idb';
+import { hashOfflineSalePayload } from './payload-hash';
 import {
     getClientActiveBusinessId,
     getOfflineActiveBusinessMetaKey,
@@ -96,6 +97,8 @@ export interface OfflineSale {
     }>;
     orderDiscountType: string;
     orderDiscountValue: string;
+    cashReceivedPence?: number;
+    changeDuePence?: number;
     createdAt: string;
     localSaleTime: string;
     localSequence: number;
@@ -163,6 +166,8 @@ export function migrateQueuedSaleRecord(raw: Partial<OfflineSale> & { id?: strin
         payments: Array.isArray(raw.payments) ? raw.payments : [],
         orderDiscountType: raw.orderDiscountType ?? 'NONE',
         orderDiscountValue: raw.orderDiscountValue ?? '',
+        ...(raw.cashReceivedPence !== undefined ? { cashReceivedPence: raw.cashReceivedPence } : {}),
+        ...(raw.changeDuePence !== undefined ? { changeDuePence: raw.changeDuePence } : {}),
         createdAt,
         localSaleTime: raw.localSaleTime ?? createdAt,
         localSequence: Number(raw.localSequence) || 0,
@@ -467,7 +472,6 @@ export async function queueOfflineSale(
     });
 
     if (!offlineSale.payloadHash) {
-        const { hashOfflineSalePayload } = await import('./payload-hash');
         offlineSale.payloadHash = await hashOfflineSalePayload(offlineSale);
     }
 

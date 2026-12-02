@@ -161,6 +161,8 @@ export async function buildOfflineSaleCapture(
       orderDiscountType: input.orderDiscountType,
       orderDiscountValue: input.orderDiscountValue,
       inventoryPolicy: input.inventoryPolicy ?? 'enforce',
+      cashReceivedPence: input.cashReceivedPence,
+      changeDuePence: input.changeDuePence,
     }));
 
   const missingShift = !shiftId;
@@ -176,6 +178,8 @@ export async function buildOfflineSaleCapture(
     payments,
     orderDiscountType: input.orderDiscountType,
     orderDiscountValue: input.orderDiscountValue,
+    ...(input.cashReceivedPence !== undefined ? { cashReceivedPence: input.cashReceivedPence } : {}),
+    ...(input.changeDuePence !== undefined ? { changeDuePence: input.changeDuePence } : {}),
     createdAt: localSaleTime,
     localSaleTime,
     localSequence: input.localSequence ?? 0,

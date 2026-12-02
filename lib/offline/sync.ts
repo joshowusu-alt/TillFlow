@@ -269,6 +269,8 @@ export function setupAutoSync(
 ): () => void {
     let retryTimer: ReturnType<typeof setTimeout> | null = null;
     let disposed = false;
+    let syncing = false;
+    let queuedDuringSync = false;
     let retryCount = 0;
     const MAX_RETRIES = 5;
     const BASE_DELAY = 2000;
@@ -276,6 +278,8 @@ export function setupAutoSync(
 
     const attemptSync = async () => {
         if (disposed) return;
+        if (syncing) { queuedDuringSync = true; return; }
+        syncing = true;
         onSyncStart();
         try {
             const syncResult = await syncOfflineSales();
@@ -301,6 +305,13 @@ export function setupAutoSync(
                 retryCount = 0;
                 onSyncError(error instanceof Error ? error : new Error('Sync failed after retries'));
             }
+        } finally {
+            syncing = false;
+            if (queuedDuringSync && !disposed && navigator.onLine) {
+                queuedDuringSync = false;
+                if (retryTimer) clearTimeout(retryTimer);
+                retryTimer = setTimeout(attemptSync, BASE_DELAY);
+            }
         }
     };
 
@@ -311,6 +322,16 @@ export function setupAutoSync(
     };
 
     window.addEventListener('online', handleOnline);
+    // navigator.onLine may remain true during a stalled upstream connection.
+    // A newly durable queue entry must schedule its own retry in that case.
+    const handleQueued = () => {
+        if (!navigator.onLine || disposed) return;
+        if (syncing) { queuedDuringSync = true; return; }
+        if (retryTimer) clearTimeout(retryTimer);
+        retryCount = 0;
+        retryTimer = setTimeout(attemptSync, BASE_DELAY);
+    };
+    window.addEventListener('pos:offline-sale-queued', handleQueued);
 
     // Also attempt sync on setup if already online and there might be pending sales
     if (navigator.onLine) {
@@ -321,6 +342,7 @@ export function setupAutoSync(
     return () => {
         disposed = true;
         window.removeEventListener('online', handleOnline);
+        window.removeEventListener('pos:offline-sale-queued', handleQueued);
         if (retryTimer) clearTimeout(retryTimer);
     };
 }

@@ -172,8 +172,8 @@ jobs:
       - name: Focused POS/financial unit safety
         run: npm run test:pos-safety:unit
 
-      - name: Install Playwright Chromium
-        run: npx playwright install --with-deps chromium
+      - name: Install Playwright Chromium and WebKit
+        run: npx playwright install --with-deps chromium webkit
 
       - name: Offline retry, reload and lost-response browser regression
         run: node scripts/commercial-offline-retry-browser.cjs
@@ -240,6 +240,9 @@ jobs:
           PLAYWRIGHT_BASE_URL: http://localhost:6200
         run: npm run test:e2e:ui-programme
 
+      - name: Real cash offline, stalled checkout and committed-response-loss browser regression
+        run: node scripts/offline-cash-checkout-browser.cjs
+
       - name: Upload POS-safety artifacts
         if: always()
         uses: actions/upload-artifact@v4
@@ -250,6 +253,7 @@ jobs:
             docs/loading/GATE_E_LABORATORY_BENCHMARK.md
             docs/loading/GATE_F_POS_STABILITY.md
             tmp/ui-programme-evidence/**
+            tmp/offline-cash-evidence/**
             .ci-server.log
           if-no-files-found: ignore
 

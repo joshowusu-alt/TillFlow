@@ -44,6 +44,8 @@ export interface OfflineSalePayload {
   }>;
   orderDiscountType: string;
   orderDiscountValue: string;
+  cashReceivedPence?: number;
+  changeDuePence?: number;
   createdAt: string;
   localSaleTime?: string;
   localSequence?: number;
@@ -91,12 +93,14 @@ function replayMatchesExisting(
     shiftId?: string | null;
     cashierUserId?: string | null;
     customerId?: string | null;
+    cashReceivedPence?: number | null;
+    changeDuePence?: number | null;
     lines: Array<{ productId: string; unitId: string; qtyInUnit: number }>;
     payments: Array<{ method: string; amountPence: number }>;
   },
   payload: OfflineSalePayload,
 ): boolean {
-  return offlineReplayMatches(existing, {
+  return capturedCashMatches(existing, payload) && offlineReplayMatches(existing, {
     storeId: payload.storeId,
     tillId: payload.tillId,
     shiftId: payload.shiftId ?? null,
@@ -105,6 +109,11 @@ function replayMatchesExisting(
     lines: payload.lines ?? [],
     payments: payload.payments ?? [],
   });
+}
+
+function capturedCashMatches(existing: { cashReceivedPence?: number | null; changeDuePence?: number | null }, payload: OfflineSalePayload): boolean {
+  return payload.cashReceivedPence === undefined ||
+    (existing.cashReceivedPence === payload.cashReceivedPence && existing.changeDuePence === payload.changeDuePence);
 }
 
 function replayContextNeedsReview(existing: {
@@ -119,6 +128,7 @@ function replayContextNeedsReview(existing: {
 
 function classifyCreateSaleError(error: unknown): ProcessOfflineSaleResult | null {
   const message = error instanceof Error ? error.message : String(error);
+  if (message === 'Captured cash tender no longer matches the sale total.') return review('cash_tender_changed');
   if (/Lowest amount for this dish|Other amount is unavailable|Enter a valid amount in cedis/.test(message)) {
     return review('dish_amount_changed');
   }
@@ -192,6 +202,21 @@ export async function processOfflineSale(
     return review('missing_shift');
   }
 
+  const hasCapturedTender = payload.cashReceivedPence !== undefined || payload.changeDuePence !== undefined;
+  if (hasCapturedTender) {
+    const cash = payload.payments?.length === 1 && payload.payments[0].method === 'CASH'
+      ? payload.payments[0].amountPence : null;
+    const received = payload.cashReceivedPence;
+    const change = payload.changeDuePence;
+    if (payload.paymentStatus !== 'PAID' || payload.customerId || cash == null ||
+        !Number.isSafeInteger(cash) || cash <= 0 ||
+        typeof received !== 'number' || typeof change !== 'number' ||
+        !Number.isSafeInteger(received) || !Number.isSafeInteger(change) ||
+        change < 0 || received - change !== cash) {
+      return reject('invalid_cash_tender');
+    }
+  }
+
   const expectedHash = await hashOfflineSalePayload({
     businessId: payload.businessId || user.businessId,
     storeId: payload.storeId,
@@ -205,6 +230,8 @@ export async function processOfflineSale(
     orderDiscountType: payload.orderDiscountType,
     orderDiscountValue: payload.orderDiscountValue,
     inventoryPolicy: payload.inventoryPolicy ?? 'enforce',
+    cashReceivedPence: payload.cashReceivedPence,
+    changeDuePence: payload.changeDuePence,
   });
   if (!payload.payloadHash) {
     return reject('payload_mismatch');
@@ -229,6 +256,8 @@ export async function processOfflineSale(
       shiftId: true,
       cashierUserId: true,
       customerId: true,
+      cashReceivedPence: true,
+      changeDuePence: true,
       lines: {
         select: {
           productId: true,
@@ -251,7 +280,7 @@ export async function processOfflineSale(
         message: 'Sale already synced',
       };
     }
-    return replayContextNeedsReview(existingSale, payload) ? review('payload_mismatch') : reject('payload_mismatch');
+    return !capturedCashMatches(existingSale, payload) || replayContextNeedsReview(existingSale, payload) ? review('payload_mismatch') : reject('payload_mismatch');
   }
 
   if (payload.localSequence != null && payload.localSequence > 0) {
@@ -380,10 +409,13 @@ export async function processOfflineSale(
       inventoryPolicy,
       payments,
       lines,
+      cashReceivedPence: payload.cashReceivedPence,
+      changeDuePence: payload.changeDuePence,
       // Immutable captured shift. LATE_OFFLINE vs ordinary sync is decided
       // inside createSale's transaction after locking this row — not here.
       capturedShiftId: payload.shiftId,
     });
+    if (!capturedCashMatches(invoice, payload)) return review('payload_mismatch');
     return { success: true, status: 'synced', invoiceId: invoice.id };
   } catch (error: unknown) {
     if (
@@ -401,6 +433,8 @@ export async function processOfflineSale(
           shiftId: true,
           cashierUserId: true,
           customerId: true,
+          cashReceivedPence: true,
+          changeDuePence: true,
           lines: {
             select: {
               productId: true,
@@ -422,7 +456,7 @@ export async function processOfflineSale(
             message: 'Sale already synced',
           };
         }
-        return replayContextNeedsReview(existing, payload) ? review('payload_mismatch') : reject('payload_mismatch');
+        return !capturedCashMatches(existing, payload) || replayContextNeedsReview(existing, payload) ? review('payload_mismatch') : reject('payload_mismatch');
       }
     }
 

@@ -37,6 +37,8 @@ export type OfflineSaleHashInput = {
   payments: OfflineSaleHashPayment[];
   orderDiscountType: string;
   orderDiscountValue: string;
+  cashReceivedPence?: number;
+  changeDuePence?: number;
   inventoryPolicy?: string | null;
 };
 
@@ -87,6 +89,10 @@ export function canonicalizeOfflineSalePayload(input: OfflineSaleHashInput): str
     orderDiscountType: String(input.orderDiscountType ?? 'NONE'),
     orderDiscountValue: String(input.orderDiscountValue ?? ''),
     inventoryPolicy: input.inventoryPolicy ?? 'enforce',
+    // Old rows keep their original hash; new tender-bearing rows bind both
+    // amounts so an older server cannot silently discard receipt details.
+    ...(input.cashReceivedPence !== undefined ? { cashReceivedPence: input.cashReceivedPence } : {}),
+    ...(input.changeDuePence !== undefined ? { changeDuePence: input.changeDuePence } : {}),
   });
 }
 

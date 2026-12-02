@@ -41,6 +41,13 @@ describe('offline sale payload hash', () => {
     });
     expect(changed).not.toBe(original);
   });
+  it('binds tender and change without altering legacy hashes', async () => {
+    const old = await hashOfflineSalePayload(sample);
+    expect(await hashOfflineSalePayload({ ...sample, cashReceivedPence: undefined, changeDuePence: undefined })).toBe(old);
+    const cash = await hashOfflineSalePayload({ ...sample, cashReceivedPence: 6000, changeDuePence: 1000 });
+    expect(cash).not.toBe(old);
+    expect(cash).not.toBe(await hashOfflineSalePayload({ ...sample, cashReceivedPence: 7000, changeDuePence: 2000 }));
+  });
 
   it('canonical form includes tenders and captured line totals', () => {
     const canonical = canonicalizeOfflineSalePayload(sample);

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'pos-cache-v21';
+const CACHE_NAME = 'pos-cache-v22';
 const OFFLINE_URL = '/offline';
 const SHOP_OFFLINE_URL = '/shop/offline';
 const MAX_CACHE_ITEMS = 100; // LRU eviction when exceeded
@@ -34,7 +34,12 @@ const STOREFRONT_CATALOG_ROUTES = [
 /** Trim cache to MAX_CACHE_ITEMS using LRU eviction (oldest first). */
 async function trimCache(cacheName, maxItems) {
   const cache = await caches.open(cacheName);
-  const keys = await cache.keys();
+  // Immutable build chunks and the offline shell are not disposable runtime
+  // catalogue entries. Evicting them can break checkout after connection loss.
+  const keys = (await cache.keys()).filter((key) => {
+    const pathname = new URL(key.url).pathname;
+    return !pathname.startsWith('/_next/static/') && !PRECACHE_ASSETS.includes(pathname);
+  });
   if (keys.length > maxItems) {
     // Delete oldest entries first
     const toDelete = keys.slice(0, keys.length - maxItems);
@@ -85,6 +90,20 @@ self.addEventListener('fetch', (event) => {
   // Skip Next.js internal routes (but not all of _next, we want static assets)
   if (url.pathname.startsWith('/_next/webpack') ||
     url.pathname.startsWith('/_next/static/development')) {
+    return;
+  }
+
+  if (url.pathname.startsWith('/_next/static/')) {
+    event.respondWith((async () => {
+      const cache = await caches.open(CACHE_NAME);
+      const cached = await cache.match(request);
+      if (cached) return cached;
+      const response = await fetch(request);
+      if (response.ok && (response.type === 'basic' || response.type === 'cors')) {
+        try { await cache.put(request, response.clone()); } catch { /* Quota must not break online loads. */ }
+      }
+      return response;
+    })());
     return;
   }
 
