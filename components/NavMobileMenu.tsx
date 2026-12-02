@@ -381,6 +381,7 @@ export default function NavMobileMenu({
                   {businessName || 'Your business'}
                 </div>
                 <div className="mt-1 text-sm text-black/60">{storeName || 'Main branch'}</div>
+                <div className="hidden text-sm text-black/60 max-sm:block">{user.name}</div>
                 <div className="mt-2 flex flex-wrap items-center gap-2">
                   <span className="rounded-full bg-blue-50 px-2.5 py-1 text-[11px] font-semibold uppercase tracking-[0.18em] text-blue-800">
                     {roleLabel(user.role)}

@@ -262,6 +262,23 @@ textarea {
   padding-bottom: max(0.75rem, calc(env(safe-area-inset-bottom, 0px) + 0.75rem));
 }
 
+/* Phone-only shell — leave tablet/desktop and manual zoom alone. */
+@media (max-width: 639px) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]), select, textarea {
+    font-size: max(16px, 1em) !important;
+  }
+  .app-shell-root { min-height: 100dvh; }
+  .app-shell-header .app-shell-header-row { min-height: 56px; padding-block: 0; gap: .25rem; }
+  .app-shell-header .app-shell-status-strip, .app-shell-header .nav-trust { display: none; }
+  .app-shell-header .app-shell-menu-button { flex-shrink: 0; }
+  .mobile-billing-notice > div { padding: .25rem .75rem; }
+  .mobile-billing-notice > div > div { flex-direction: row; align-items: center; gap: .25rem; }
+  .mobile-billing-notice p { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mobile-billing-notice a { flex-shrink: 0; }
+  html[data-keyboard-open] .app-main-shell { padding-bottom: calc(var(--keyboard-safe-bottom) + 4rem); }
+  html[data-keyboard-open] .mobile-bottom-tab-bar, html[data-text-entry-active] .mobile-bottom-tab-bar { display: none; }
+}
+
 .app-shell-root {
   min-width: 0;
   max-width: 100%;

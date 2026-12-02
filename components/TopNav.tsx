@@ -621,10 +621,16 @@ export default function TopNav({
             </span>
             <InstallButton />
             <NavTrustPanel user={user} storeName={storeName} isOnline={isOnline} todaySales={liveTodaySales} />
+            <div className="hidden min-w-0 items-center gap-1 max-sm:flex">
+              <Suspense fallback={<span className="truncate text-xs">{storeName || 'Select branch'}</span>}>
+                <OperationalStoreSwitcher stores={stores} selectedStoreId={storeId} selectedStoreName={storeName} canSwitch={canSwitchStore} />
+              </Suspense>
+              <span className={isOnline ? 'status-badge-online' : 'status-badge-offline'}>{isOnline ? 'Sync ready' : 'Offline'}</span>
+            </div>
             <button
               type="button"
               className={`app-shell-menu-button h-11 w-11 items-center justify-center rounded-xl border border-slate-200/80 bg-white shadow-sm transition hover:bg-slate-50 active:bg-slate-100 ${
-                isPosRoute ? 'flex lg:hidden' : 'hidden'
+                isPosRoute ? 'flex lg:hidden' : 'hidden max-sm:flex'
               }`}
               onClick={() => setMobileOpen((prev) => !prev)}
               aria-expanded={mobileOpen}
