@@ -11,6 +11,7 @@ import {
   type OfflineSaleHashLine,
 } from '@/lib/offline/payload-hash';
 import { parsePlateSelection } from '@/lib/food/parse-plate';
+import { saleAttemptReferenceAliases } from '@/lib/payments/sale-attempt-reference';
 
 export const CLOCK_SKEW_REVIEW_MS = 24 * 60 * 60 * 1000;
 export const LATE_OFFLINE_SALE_SOURCE = 'LATE_OFFLINE';
@@ -76,7 +77,7 @@ function reject(reason: string): ProcessOfflineSaleResult {
 
 function externalRefsFor(payload: OfflineSalePayload): string[] {
   const key = payload.idempotencyKey?.trim() || payload.id;
-  const refs = [`OFFLINE_SYNC:${key}`];
+  const refs = saleAttemptReferenceAliases(`OFFLINE_SYNC:${key}`);
   if (payload.id && payload.id !== key) {
     refs.push(`OFFLINE_SYNC:${payload.id}`);
   }
@@ -104,6 +105,16 @@ function replayMatchesExisting(
     lines: payload.lines ?? [],
     payments: payload.payments ?? [],
   });
+}
+
+function replayContextNeedsReview(existing: {
+  storeId: string; tillId: string; shiftId?: string | null;
+  cashierUserId?: string | null; customerId?: string | null;
+}, payload: OfflineSalePayload): boolean {
+  return existing.storeId === payload.storeId && existing.tillId === payload.tillId &&
+    ((existing.shiftId ?? null) !== (payload.shiftId ?? null) ||
+     (existing.cashierUserId ?? null) !== (payload.cashierUserId ?? null) ||
+     (existing.customerId ?? null) !== (payload.customerId ?? null));
 }
 
 function classifyCreateSaleError(error: unknown): ProcessOfflineSaleResult | null {
@@ -240,7 +251,7 @@ export async function processOfflineSale(
         message: 'Sale already synced',
       };
     }
-    return reject('payload_mismatch');
+    return replayContextNeedsReview(existingSale, payload) ? review('payload_mismatch') : reject('payload_mismatch');
   }
 
   if (payload.localSequence != null && payload.localSequence > 0) {
@@ -387,6 +398,7 @@ export async function processOfflineSale(
           id: true,
           storeId: true,
           tillId: true,
+          shiftId: true,
           cashierUserId: true,
           customerId: true,
           lines: {
@@ -410,7 +422,7 @@ export async function processOfflineSale(
             message: 'Sale already synced',
           };
         }
-        return reject('payload_mismatch');
+        return replayContextNeedsReview(existing, payload) ? review('payload_mismatch') : reject('payload_mismatch');
       }
     }
 

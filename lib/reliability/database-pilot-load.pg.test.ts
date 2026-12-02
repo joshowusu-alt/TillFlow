@@ -224,8 +224,9 @@ describePg('database pilot: six concurrent cashiers, three businesses, five pool
     const bothReadNoWinner = new Promise<void>(resolve => { release = resolve; });
     prisma.$use(async (params, next) => {
       const result = await next(params);
+      const ref = params.args?.where?.externalRef;
       if (params.model === 'SalesInvoice' && params.action === 'findFirst' &&
-        !params.runInTransaction && params.args?.where?.externalRef === externalRef && !result) {
+        !params.runInTransaction && (ref === externalRef || ref?.in?.includes(externalRef)) && !result) {
         preflightReads++;
         if (preflightReads === 2) release();
         await bothReadNoWinner;
@@ -236,13 +237,37 @@ describePg('database pilot: six concurrent cashiers, three businesses, five pool
       capturedShiftId: actor.shiftId, externalRef, paymentStatus: 'PAID' as const,
       lines: [{ productId: actor.productId, unitId: actor.unitId, qtyInUnit: 1 }], payments: [{ method: 'CASH' as const, amountPence: 5000 }] };
     const beforeCash = (await prisma.shift.findUniqueOrThrow({ where: { id: actor.shiftId } })).expectedCashPence;
+    const beforeInvoices = await prisma.salesInvoice.count({ where: { businessId: actor.businessId } });
     const results = await Promise.all([sales.createSale(input), sales.createSale(input)]);
     expect(preflightReads).toBe(2);
     expect(results[0].id).toBe(results[1].id);
+    expect(await prisma.salesInvoice.count({ where: { businessId: actor.businessId } })).toBe(beforeInvoices + 1);
     expect(await prisma.salesInvoice.count({ where: { businessId: actor.businessId, externalRef } })).toBe(1);
     expect(await prisma.salesPayment.count({ where: { salesInvoiceId: results[0].id } })).toBe(1);
     expect(await prisma.journalEntry.count({ where: { businessId: actor.businessId, referenceType: 'SALES_INVOICE', referenceId: results[0].id } })).toBe(1);
     expect((await prisma.shift.findUniqueOrThrow({ where: { id: actor.shiftId } })).expectedCashPence).toBe(beforeCash + 5000);
+  }, 30000);
+
+  it('persists distinct sale attempts independently with one financial effect each', async () => {
+    const actor = actors[0];
+    const beforeCash = (await prisma.shift.findUniqueOrThrow({ where: { id: actor.shiftId } })).expectedCashPence;
+    const beforeInvoices = await prisma.salesInvoice.count({ where: { businessId: actor.businessId } });
+    const input = { businessId: actor.businessId, storeId: actor.storeId, tillId: actor.tillId,
+      cashierUserId: actor.userId, capturedShiftId: actor.shiftId, paymentStatus: 'PAID' as const,
+      lines: [{ productId: actor.productId, unitId: actor.unitId, qtyInUnit: 1 }],
+      payments: [{ method: 'CASH' as const, amountPence: 5000 }] };
+    const first = await sales.createSale({ ...input, externalRef: `POS_ONLINE:distinct-first-${actor.shiftId}` });
+    const second = await sales.createSale({ ...input, externalRef: `POS_ONLINE:distinct-second-${actor.shiftId}` });
+    expect(first.id).not.toBe(second.id);
+    expect(await prisma.salesInvoice.count({ where: { businessId: actor.businessId } })).toBe(beforeInvoices + 2);
+    expect(await prisma.salesInvoice.count({ where: { businessId: actor.businessId, externalRef: { in: [
+      `OFFLINE_SYNC:distinct-first-${actor.shiftId}`, `OFFLINE_SYNC:distinct-second-${actor.shiftId}`,
+    ] } } })).toBe(2);
+    for (const sale of [first, second]) {
+      expect(await prisma.salesPayment.count({ where: { salesInvoiceId: sale.id } })).toBe(1);
+      expect(await prisma.journalEntry.count({ where: { businessId: actor.businessId, referenceType: 'SALES_INVOICE', referenceId: sale.id } })).toBe(1);
+    }
+    expect((await prisma.shift.findUniqueOrThrow({ where: { id: actor.shiftId } })).expectedCashPence).toBe(beforeCash + 10000);
   }, 30000);
 
   it('recovers a stale invoice counter only after rollback with one financial effect', async () => {

@@ -825,6 +825,16 @@ describe('createSale — payments & stock', () => {
     ]);
   });
 
+  it('stores the canonical reference for a normal online sale', async () => {
+    await createSale(makeBaseInput({
+      externalRef: 'POS_ONLINE:normal-attempt',
+      payments: [{ method: 'CASH', amountPence: 500 }],
+    }));
+    expect(prismaMock.salesInvoice.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ externalRef: 'OFFLINE_SYNC:normal-attempt' }),
+    }));
+  });
+
   it('returns the existing invoice for a duplicate externalRef instead of creating another sale', async () => {
     const existing = {
       id: 'inv-existing',

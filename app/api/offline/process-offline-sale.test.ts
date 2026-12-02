@@ -110,6 +110,14 @@ describe('processOfflineSale — offline lifecycle', () => {
     const result = await processOfflineSale(payload, USER);
 
     expect(result).toEqual({ success: true, status: 'synced', invoiceId: 'inv-new' });
+    expect(prismaMock.salesInvoice.findFirst).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({
+        businessId: USER.businessId,
+        OR: expect.arrayContaining([
+          { externalRef: { in: expect.arrayContaining(['OFFLINE_SYNC:idem-abc123', 'POS_ONLINE:idem-abc123']) } },
+        ]),
+      }),
+    }));
     expect(mockCreateSale).toHaveBeenCalledTimes(1);
     expect(mockCreateSale).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -202,13 +210,17 @@ describe('processOfflineSale — offline lifecycle', () => {
     expect(mockCreateSale).not.toHaveBeenCalled();
   });
 
-  it('same key on a different captured shift is payload_mismatch', async () => {
+  it.each([
+    { shiftId: 'shift-other' },
+    { cashierUserId: 'cashier-other' },
+    { customerId: 'customer-other' },
+  ])('same key with different captured context needs review: %j', async (context) => {
     const payload = await makePayload();
     prismaMock.salesInvoice.findFirst.mockResolvedValue({
       id: 'inv-existing',
       storeId: 'store-1',
       tillId: 'till-1',
-      shiftId: 'shift-other',
+      shiftId: 'shift-1',
       cashierUserId: 'cashier-1',
       customerId: null,
       lines: [
@@ -221,11 +233,12 @@ describe('processOfflineSale — offline lifecycle', () => {
         },
       ],
       payments: [{ method: 'CASH', amountPence: 5000 }],
+      ...context,
     });
 
     const result = await processOfflineSale(payload, USER);
 
-    expect(result).toEqual({ success: false, status: 'rejected', reason: 'payload_mismatch' });
+    expect(result).toEqual({ success: false, status: 'needs_review', reason: 'payload_mismatch' });
     expect(mockCreateSale).not.toHaveBeenCalled();
   });
 

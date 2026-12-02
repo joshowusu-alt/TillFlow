@@ -1,4 +1,5 @@
 import { amountLineVat } from '@/lib/food/amount-vat';
+import { canonicalSaleAttemptReference, saleAttemptReferenceAliases } from '@/lib/payments/sale-attempt-reference';
 import { Prisma } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { isPendingMomo, receiptLedgerFields, settledReceiptSplit } from '@/lib/payments/receipt-ledger';
@@ -486,6 +487,9 @@ function measureCheckoutStage<T>(
 }
 
 export async function createSale(input: CreateSaleInput) {
+  if (input.externalRef) {
+    input = { ...input, externalRef: canonicalSaleAttemptReference(input.externalRef) };
+  }
   return measureServerOperation(
     'action.checkout.create-sale',
     async () => {
@@ -557,7 +561,7 @@ async function createSaleImpl(input: CreateSaleInput) {
     const existingByRef = await prisma.salesInvoice.findFirst({
       where: {
         businessId: input.businessId,
-        externalRef: input.externalRef,
+        externalRef: { in: saleAttemptReferenceAliases(input.externalRef) },
       },
     });
     if (existingByRef) {
@@ -1146,7 +1150,7 @@ async function createSaleImpl(input: CreateSaleInput) {
           branchId,
           // Prefer explicit payment refs. Offline sync stamps OFFLINE_SYNC refs on
           // each payment before createSale; do not overwrite online POS refs with the
-          // invoice externalRef (POS_ONLINE:…) used only for idempotency.
+          // invoice externalRef used only for idempotency.
           reference: payment.reference ?? null,
           network: payment.network ?? null,
           payerMsisdn: payment.payerMsisdn ?? null,
