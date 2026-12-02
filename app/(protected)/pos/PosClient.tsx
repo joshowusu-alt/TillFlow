@@ -1793,10 +1793,7 @@ export default function PosClient({
     return () => { cancelAnimationFrame(frame); observer?.disconnect(); window.removeEventListener('resize', measure); window.removeEventListener('scroll', measure); };
   }, [cartFilled, checkoutExtrasReady, phoneCheckoutSheetOpen]);
 
-  return (
-    <>
-    {customerScreenMode && checkoutExtrasReady && <CustomerScreenLauncher key={`${business.id}:${tillId}:${customerScreenMode}`} scope={`${business.id}:${tillId}`} tillId={tillId} snapshot={displaySnapshot} />}
-    {welcome ? checkoutLoading ? <PosWelcomeShelfSkeleton /> : <PosWelcomeShelf
+  const welcomeShelf = welcome ? checkoutLoading ? <PosWelcomeShelfSkeleton /> : <PosWelcomeShelf
       firstName={welcome.firstName}
       storeName={store.name}
       userKey={welcome.userKey}
@@ -1806,7 +1803,11 @@ export default function PosClient({
       ownShift={Boolean(cashierUserId && selectedOpenShift?.userId === cashierUserId)}
       availability={checkoutExtrasReady && !checkoutUnavailable ? 'ready' : 'unavailable'}
       online={online}
-    /> : null}
+    /> : null;
+  return (
+    <>
+    {customerScreenMode && checkoutExtrasReady && <CustomerScreenLauncher key={`${business.id}:${tillId}:${customerScreenMode}`} scope={`${business.id}:${tillId}`} tillId={tillId} snapshot={displaySnapshot} />}
+    {!isCompactViewport ? welcomeShelf : null}
     <div
       className={`grid gap-4 lg:pb-0 ${
         cartFilled
@@ -1815,6 +1816,7 @@ export default function PosClient({
       }`}
       data-pos-mobile-phase="2"
       data-pos-cart={cartFilled ? 'filled' : 'empty'}
+      data-pos-till-open={tillReady ? 'true' : 'false'}
       data-selected-till-id={tillId}
       data-selected-shift-id={boundShiftId || undefined}
     >
@@ -1968,7 +1970,7 @@ export default function PosClient({
               {(canUndo || clearUndoAvailable) && (
                 <button
                   type="button"
-                  className="flex items-center gap-1 rounded-lg border border-black/10 bg-white px-3 py-2 text-xs font-semibold transition hover:bg-black/5"
+                  className="flex items-center gap-1 rounded-lg border border-black/10 bg-white px-3 py-2 text-xs font-semibold transition hover:bg-black/5 max-sm:min-h-11 max-sm:min-w-11"
                   onClick={handleUndo}
                   title="Undo last action"
                   aria-label="Undo last action"
@@ -2081,6 +2083,7 @@ export default function PosClient({
           )}
         </div>
 
+        {isCompactViewport && !cartFilled ? welcomeShelf : null}
         {plateProduct?.food ? (
           <FoodPlatePicker
             allowTillAmount
@@ -2888,6 +2891,9 @@ export default function PosClient({
                     open={phoneCheckoutSheetOpen}
                     onClose={closePhoneCheckoutSheet}
                     dismissible={!isCompletingSale}
+                    compactPhone={!business.foodBusiness}
+                    cartSummary={<PosPaymentSummary currency={business.currency} subtotal={totals.netSubtotal} discount={orderDiscount} tax={vatTotal} totalDue={totalDue} changeDue={changeDue} hasCash={false} balanceRemaining={balanceRemaining} />}
+                    undo={canUndo && !isCompletingSale && !ambiguousFailure ? <button type="button" className="min-h-11 w-full text-sm font-semibold text-accent" onClick={handleUndo}>Undo last action</button> : null}
                     banner={
                       saleError ? (
                         <div
@@ -2906,7 +2912,7 @@ export default function PosClient({
                         </div>
                       ) : null
                     }
-                    summary={<PosPaymentSummary currency={business.currency} subtotal={totals.netSubtotal} discount={orderDiscount} tax={vatTotal} totalDue={totalDue} changeDue={changeDue} hasCash={paymentStatus !== 'UNPAID' && hasMethod('CASH')} balanceRemaining={balanceRemaining} />}
+                    summary={<PosPaymentSummary currency={business.currency} subtotal={totals.netSubtotal} discount={orderDiscount} tax={vatTotal} totalDue={totalDue} changeDue={changeDue} hasCash={paymentStatus !== 'UNPAID' && hasMethod('CASH') && (!isCompactViewport || business.foodBusiness || cashTendered.trim() !== '')} balanceRemaining={balanceRemaining} />}
                     footer={
                       <div className="space-y-2" data-pos-mobile-payment-actions="true">
                         <div
@@ -3073,7 +3079,7 @@ export default function PosClient({
             onOpen={() => setPhoneCheckoutSheetOpen(true)}
           />
         </div>
-      ) : null}
+      ) : tillReady && isCompactViewport ? <div className="hidden max-sm:block fixed inset-x-0 z-30 border-t border-black/10 bg-white p-3 text-center text-sm font-semibold keyboard-safe-fixed-bottom" data-pos-empty-phone-bar>Till open · Add an item to start</div> : null}
 
 
       <ClearCartDialog open={showClearCart} count={cartDetails.length} total={totalDue} currency={business.currency} onCancel={() => setShowClearCart(false)} onConfirm={confirmClearCart} />

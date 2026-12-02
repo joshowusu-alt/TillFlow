@@ -41,7 +41,11 @@ export function usePosProductDropdownViewport(
       viewportOffsetTop: visualViewport?.offsetTop ?? 0,
       shellBottom: shellRef.current?.getBoundingClientRect().bottom ?? null,
     });
-    setViewport(next);
+    const bottom = (visualViewport?.offsetTop ?? 0) + (visualViewport?.height ?? window.innerHeight);
+    const top = Math.max(visualViewport?.offsetTop ?? 0, (shellRef.current?.getBoundingClientRect().bottom ?? next.top) + 4);
+    const cartBar = document.querySelector<HTMLElement>('[data-pos-mobile-cart-bar], [data-pos-empty-phone-bar]');
+    const clearance = cartBar?.getBoundingClientRect().height ?? 72;
+    setViewport({ top, maxHeight: Math.max(0, Math.floor(bottom - top - clearance - 8)) });
   }, [shellRef]);
 
   // Initial measurement once the hook is mounted.

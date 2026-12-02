@@ -1344,6 +1344,16 @@ main#main-content { animation: fade-in-up .25s ease-out; }
 .pos-branch-banner [data-effective-store] > div:last-child:not(.font-semibold) { margin-top: 0; margin-left: auto; }
 @media (max-width: 639px) {
   .pos-branch-banner [data-effective-store] > div:last-child:not(.font-semibold) { display: none; }
+  .pos-branch-banner { display: none; }
+  .app-shell-root:has([data-pos-welcome-shelf]) [data-pos-welcome-shelf] { margin-block: .25rem; }
+  [data-pos-welcome-shelf] button { min-height: 44px; }
+  html[data-text-entry-active] [data-pos-welcome-shelf] { display: none; }
+  [data-pos-cart="empty"][data-pos-till-open="true"] [data-pos-cart-card],
+  [data-pos-cart="empty"][data-pos-till-open="true"] [data-pos-checkout-card] { display: none; }
+  [data-pos-cart="empty"][data-pos-till-open="true"] { padding-bottom: 5rem; }
+  #pos-product-results { z-index: 30; }
+  [data-pos-mobile-cart-bar] { z-index: 45; }
+  body:has([data-pos-mobile-cart-checkout-body]) [data-mobile-billing-notice] { visibility: hidden; }
 }
 
 /* POS finishing pass: align scan targets and keep the default checkout short. */

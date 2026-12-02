@@ -4,6 +4,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import ResponsiveModal from '@/components/ResponsiveModal';
 import { useNetworkStatus } from '@/hooks/useNetworkStatus';
 import { getPendingSales } from '@/lib/offline';
+import { useMatchMedia } from '@/hooks/useMatchMedia';
 
 type PosMobileCartCheckoutSheetProps = {
   open: boolean;
@@ -16,6 +17,9 @@ type PosMobileCartCheckoutSheetProps = {
   children: ReactNode;
   footer?: ReactNode;
   summary?: ReactNode;
+  cartSummary?: ReactNode;
+  compactPhone?: boolean;
+  undo?: ReactNode;
 };
 
 /**
@@ -30,7 +34,11 @@ export default function PosMobileCartCheckoutSheet({
   children,
   footer,
   summary,
+  cartSummary,
+  compactPhone = false,
+  undo,
 }: PosMobileCartCheckoutSheetProps) {
+  const phone = useMatchMedia('(max-width: 639px)') && compactPhone;
   const [view, setView] = useState<'cart' | 'payment'>('cart');
   const online = useNetworkStatus();
   const [pendingCount, setPendingCount] = useState(0);
@@ -56,13 +64,15 @@ export default function PosMobileCartCheckoutSheet({
       onClose={onClose}
       labelledBy="pos-mobile-cart-checkout-title"
       maxWidthClassName="max-w-lg"
-      panelClassName="max-sm:mb-[calc(env(safe-area-inset-bottom,0px)+2rem)] rounded-t-2xl border border-black/10 sm:rounded-2xl"
+      panelClassName={phone ? '!h-full !max-w-full !max-h-full !rounded-none' : 'max-sm:mb-[calc(env(safe-area-inset-bottom,0px)+2rem)] rounded-t-2xl border border-black/10 sm:rounded-2xl'}
+      mobileFullscreen={phone}
+      fitVisualViewport={phone}
       backdropClassName="bg-slate-950/45 backdrop-blur-[1.5px]"
       closeOnBackdrop={dismissible}
       closeOnEscape={dismissible}
       restoreFocus
       keyboardSafeFooter
-      footer={<div className="space-y-2" data-pos-mobile-sheet-footer="true">{summary}{view === 'cart' ? <button type="button" className="btn-primary min-h-12 w-full" onClick={() => setView('payment')}>Continue to payment →</button> : footer}</div>}
+      footer={<div className="space-y-2" data-pos-mobile-sheet-footer="true">{phone && view === 'cart' ? cartSummary : summary}{view === 'cart' ? <>{phone ? undo : null}<button type="button" className="btn-primary min-h-12 w-full" onClick={() => setView('payment')}>Continue to payment →</button></> : footer}</div>}
     >
       <div className="sticky top-0 z-10 border-b border-black/5 bg-white">
         {!online && <div data-pos-offline-strip="true" role="status" className="border-b border-amber-200 bg-amber-50 px-3 py-1.5 text-xs leading-snug text-amber-950">
@@ -73,6 +83,7 @@ export default function PosMobileCartCheckoutSheet({
           <h2 id="pos-mobile-cart-checkout-title" className="text-base font-semibold text-ink">
             Cart &amp; checkout
           </h2>
+          {phone && view === 'payment' ? <button type="button" className="min-h-11 px-2 text-sm font-semibold text-accent" onClick={() => setView('cart')} disabled={!dismissible}>Back</button> : null}
           <button
             type="button"
             className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-xl border border-black/10 bg-white px-3 text-sm font-semibold text-black/70 transition hover:bg-black/5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-50"
