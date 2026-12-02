@@ -87,7 +87,7 @@ async function runCase(db, browser, browserName, mode) {
     await dialog.getByRole('button', { name: 'Payment', exact: true }).click();
     await dialog.getByLabel(/Cash tendered/i).fill('60');
     await dialog.getByLabel(/Cash tendered/i).evaluate(el => el.blur());
-    assert.match(await dialog.locator('[data-pos-change-due]').innerText(), /12\.00/);
+    assert.match(await dialog.locator('[data-pos-mobile-sheet-footer] [data-pos-change-due]').innerText(), /12\.00/);
     const complete = dialog.getByTestId('pos-complete-sheet');
     await waitFor(() => complete.isEnabled(), 'Checkout unavailable with a fictional open till');
     const gate = new Promise(resolve => { released = resolve; });
