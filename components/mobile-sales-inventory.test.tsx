@@ -20,7 +20,7 @@ vi.mock('@/lib/prisma', () => ({
       count: async () => 3,
       findMany: async () => [3, 1, 0].map(qty => ({
         id: 'product-' + qty, name: 'Milk ' + qty, productUnits: [], reorderPointBase: 2,
-        defaultCostBasePence: 600, inventoryBalances: [{ qtyOnHandBase: qty, avgCostBasePence: 500 }],
+        defaultCostBasePence: 600, sellingPriceBasePence: 800, inventoryBalances: [{ qtyOnHandBase: qty, avgCostBasePence: 500 }],
       })),
     },
   },
@@ -52,7 +52,10 @@ it('puts search before the compact stock tiles and leaves card details closed', 
   const tiles = screen.getByLabelText('Stock summary');
   expect(search.compareDocumentPosition(tiles) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(within(tiles).getByText('Needs a look')).toHaveClass('lg:hidden');
-  expect(within(tiles).getAllByText('On this page')).toHaveLength(3);
+  expect(within(tiles).getAllByText('In this branch')).toHaveLength(3);
+  const filters = within(screen.getByLabelText('Branch stock filters'));
+  expect(filters.getByRole('link', { name: 'Low stock 1' })).toHaveAttribute('href', '/inventory?stock=low');
+  expect(filters.getByRole('link', { name: 'Out of stock 1' })).toHaveAttribute('href', '/inventory?stock=out');
   expect(within(tiles).getByText('In catalogue')).toBeVisible();
   const cards = [...container.querySelectorAll('details')].filter(detail => detail.querySelector('summary')?.textContent === 'Details');
   expect(cards).toHaveLength(3);

@@ -277,6 +277,9 @@ textarea {
   .mobile-billing-notice a { flex-shrink: 0; }
   html[data-keyboard-open] .app-main-shell { padding-bottom: calc(var(--keyboard-safe-bottom) + 4rem); }
   html[data-keyboard-open] .mobile-bottom-tab-bar, html[data-text-entry-active] .mobile-bottom-tab-bar { display: none; }
+  [data-mobile-inventory] [aria-label="Branch stock filters"] { margin-block: 0; }
+  [data-mobile-inventory]:has(input[type="search"]:focus) [aria-label="Branch stock filters"] { display: none; }
+  [data-mobile-inventory]:has(input[type="search"]:focus) [data-inventory-actions] { display: none; }
 }
 
 .app-shell-root {
