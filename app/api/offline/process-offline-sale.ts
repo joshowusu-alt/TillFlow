@@ -107,6 +107,16 @@ function replayMatchesExisting(
   });
 }
 
+function replayContextNeedsReview(existing: {
+  storeId: string; tillId: string; shiftId?: string | null;
+  cashierUserId?: string | null; customerId?: string | null;
+}, payload: OfflineSalePayload): boolean {
+  return existing.storeId === payload.storeId && existing.tillId === payload.tillId &&
+    ((existing.shiftId ?? null) !== (payload.shiftId ?? null) ||
+     (existing.cashierUserId ?? null) !== (payload.cashierUserId ?? null) ||
+     (existing.customerId ?? null) !== (payload.customerId ?? null));
+}
+
 function classifyCreateSaleError(error: unknown): ProcessOfflineSaleResult | null {
   const message = error instanceof Error ? error.message : String(error);
   if (/Lowest amount for this dish|Other amount is unavailable|Enter a valid amount in cedis/.test(message)) {
@@ -241,7 +251,7 @@ export async function processOfflineSale(
         message: 'Sale already synced',
       };
     }
-    return reject('payload_mismatch');
+    return replayContextNeedsReview(existingSale, payload) ? review('payload_mismatch') : reject('payload_mismatch');
   }
 
   if (payload.localSequence != null && payload.localSequence > 0) {
@@ -412,7 +422,7 @@ export async function processOfflineSale(
             message: 'Sale already synced',
           };
         }
-        return reject('payload_mismatch');
+        return replayContextNeedsReview(existing, payload) ? review('payload_mismatch') : reject('payload_mismatch');
       }
     }
 
