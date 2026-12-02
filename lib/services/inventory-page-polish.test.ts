@@ -25,10 +25,10 @@ describe('inventory page polish', () => {
 
   it('stat cards have helper text', () => {
     expect(src).toContain('Active in catalogue');
-    expect(src).toContain('Avg cost differs on this page');
+    expect(src).toContain('Avg cost differs in this branch');
   });
 
-  it('page-scoped stat helpers clarify their scope', () => {
+  it('branch-wide stat helpers clarify their scope', () => {
     const lowStockLabelPos = src.indexOf('Low stock');
     const outOfStockLabelPos = src.indexOf('Out of stock');
     const costDriftLabelPos = src.indexOf('Cost drift');
@@ -36,9 +36,10 @@ describe('inventory page polish', () => {
     expect(lowStockLabelPos).toBeGreaterThanOrEqual(0);
     expect(outOfStockLabelPos).toBeGreaterThanOrEqual(0);
     expect(costDriftLabelPos).toBeGreaterThanOrEqual(0);
-    expect(src.indexOf('On this page', lowStockLabelPos)).toBeGreaterThan(lowStockLabelPos);
-    expect(src.indexOf('On this page', outOfStockLabelPos)).toBeGreaterThan(outOfStockLabelPos);
-    expect(src.indexOf('Avg cost differs on this page', costDriftLabelPos)).toBeGreaterThan(costDriftLabelPos);
+    expect(src.indexOf('In this branch', lowStockLabelPos)).toBeGreaterThan(lowStockLabelPos);
+    expect(src.indexOf('In this branch', outOfStockLabelPos)).toBeGreaterThan(outOfStockLabelPos);
+    expect(src.indexOf('Avg cost differs in this branch', costDriftLabelPos)).toBeGreaterThan(costDriftLabelPos);
+    expect(src).not.toContain('On this page');
   });
 
   it('stat cards use shadow-card and polished typography', () => {

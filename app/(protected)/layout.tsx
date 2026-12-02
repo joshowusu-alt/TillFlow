@@ -10,6 +10,7 @@ import PullToRefresh from '@/components/PullToRefresh';
 import { headers } from 'next/headers';
 import Link from 'next/link';
 import { getMerchantSubscriptionMessage } from '@/lib/subscription-lifecycle';
+import { isUrgentMobileBilling } from '@/lib/mobile-billing-notice';
 import { getOwnerSetupBannerState } from '@/lib/activation-setup-progress';
 import { getActivationStatusLabel } from '@/lib/activation-display';
 import BusinessNameSaver from '@/components/BusinessNameSaver';
@@ -146,6 +147,10 @@ export default async function ProtectedLayout({ children }: { children: React.Re
   const billingAccessState = String((business as any).billingAccessState ?? 'ACTIVE');
   const billingDisplayStatus = String((business as any).billingDisplayStatus ?? billingAccessState.replace(/_/g, ' '));
   const billingPrimaryBanner = (business as any).billingPrimaryBanner as string | null | undefined;
+  const operationalRoute = ['/pos', '/inventory', '/purchases', '/expenses'].some((route) => pathname === route || pathname.startsWith(route + '/'));
+  const billingDays = (business as any).billingDaysUntilBilling;
+  const urgentBilling = isUrgentMobileBilling(billingAccessState, billingDays, (business as any).billingDaysLeftInTrial);
+  const mobileBillingClass = operationalRoute && !urgentBilling ? 'max-sm:hidden' : 'mobile-billing-notice';
   const billingNextActionLabel = String((business as any).billingNextActionLabel ?? 'View billing');
   const billingNextActionHref = String((business as any).billingNextActionHref ?? '/settings/billing');
   const billingControlMessage = String((business as any).billingControlMessage ?? 'Billing access is being evaluated.');
@@ -205,7 +210,8 @@ export default async function ProtectedLayout({ children }: { children: React.Re
       )}
 
       {billingPrimaryBanner && !pathname.includes('/settings/billing') && (
-        reportsBannerCompact ? (
+        <div className={mobileBillingClass} data-mobile-billing-notice>
+        {reportsBannerCompact ? (
           <ReportsCompactBillingBanner
             message={billingPrimaryBanner}
             actionLabel={billingNextActionLabel}
@@ -233,7 +239,8 @@ export default async function ProtectedLayout({ children }: { children: React.Re
               </Link>
             </div>
           </div>
-        )
+        )}
+        </div>
       )}
 
         <Suspense fallback={null}>

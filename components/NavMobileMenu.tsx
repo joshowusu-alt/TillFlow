@@ -380,7 +380,8 @@ export default function NavMobileMenu({
                 <div id="shell-more-drawer-title" className="truncate text-base font-semibold text-ink">
                   {businessName || 'Your business'}
                 </div>
-                <div className="mt-1 text-sm text-black/60">{storeName || 'Main branch'}</div>
+                <div className="mt-1 text-sm text-black/60">{pathname === '/pos' || pathname.startsWith('/pos/') ? <span className="hidden max-sm:inline">Recording in · </span> : null}{storeName || 'Main branch'}</div>
+                <div data-phone-menu-user className="hidden text-sm text-black/60 max-sm:block">{user.name}</div>
                 <div className="mt-2 flex flex-wrap items-center gap-2">
                   <span className="rounded-full bg-blue-50 px-2.5 py-1 text-[11px] font-semibold uppercase tracking-[0.18em] text-blue-800">
                     {roleLabel(user.role)}

@@ -149,12 +149,16 @@ test.describe('UI programme shell geometry (read-only)', () => {
     await attachShot(page, testInfo, 'pos-landscape-after-rotation');
   });
 
-  test('Home More drawer exposes Sign out without a second hamburger', async ({ page }, testInfo) => {
+  test('Home phone header drawer exposes identity and Sign out without a second menu', async ({ page }, testInfo) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto('/home', { waitUntil: 'domcontentloaded' });
     await page.locator('#main-content').waitFor({ state: 'visible' });
-    await expect(page.locator('[data-shell-menu-button="true"]')).toBeHidden();
-    await page.locator('[data-shell-more="true"]').click();
+    await expect(page.locator('[data-shell-more="true"]')).toBeHidden();
+    const trigger = page.locator('[data-shell-menu-button="true"]');
+    await expect(trigger).toBeVisible();
+    await trigger.click();
+    await expect(page.locator('[data-phone-menu-user]')).toBeVisible();
+    await expect(page.locator('[data-phone-menu-user]')).not.toBeEmpty();
     await expect(page.locator('[data-shell-signout="drawer"]').first()).toBeVisible();
     await attachShot(page, testInfo, 'home-more-drawer');
     const dialog = page.getByRole('dialog');
@@ -168,7 +172,7 @@ test.describe('UI programme shell geometry (read-only)', () => {
     expect(focusInside, 'Tab stays inside the More drawer').toBe(true);
     await page.keyboard.press('Escape');
     await expect(dialog).toBeHidden();
-    await expect(page.locator('[data-shell-more="true"]')).toBeFocused();
+    await expect(trigger).toBeFocused();
   });
 
   test('operational list routes keep shell clearance', async ({ page }, testInfo) => {
@@ -295,7 +299,11 @@ test.describe('UI programme shell geometry (read-only)', () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto('/home', { waitUntil: 'domcontentloaded' });
     await page.locator('#main-content').waitFor({ state: 'visible' });
-    await expect(page.locator('.nav-trust-status-compact, .nav-trust-status-label').first()).toBeVisible();
+    const status = page.locator('[data-phone-sync-status]');
+    await expect(status).toBeVisible();
+    await expect(status).toHaveText(/Sync ready|Offline/);
+    await expect(page.locator('[data-shell-menu-button="true"]')).toBeVisible();
+    await expect(page.locator('[data-shell-more="true"]')).toBeHidden();
     const desktopNav = page.locator('nav[aria-label="Main navigation"]');
     await expect(desktopNav).toHaveAttribute('inert', '');
     await expect(page.getByRole('navigation', { name: /primary mobile navigation/i })).toBeVisible();

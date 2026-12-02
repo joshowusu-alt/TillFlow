@@ -262,6 +262,26 @@ textarea {
   padding-bottom: max(0.75rem, calc(env(safe-area-inset-bottom, 0px) + 0.75rem));
 }
 
+/* Phone-only shell — leave tablet/desktop and manual zoom alone. */
+@media (max-width: 639px) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]), select, textarea {
+    font-size: max(16px, 1em) !important;
+  }
+  .app-shell-root { min-height: 100dvh; }
+  .app-shell-header .app-shell-header-row { min-height: 56px; padding-block: 0; gap: .25rem; }
+  .app-shell-header .app-shell-status-strip, .app-shell-header .nav-trust { display: none; }
+  .app-shell-header .app-shell-menu-button { flex-shrink: 0; }
+  .mobile-billing-notice > div { padding: .25rem .75rem; }
+  .mobile-billing-notice > div > div { flex-direction: row; align-items: center; gap: .25rem; }
+  .mobile-billing-notice p { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mobile-billing-notice a { flex-shrink: 0; }
+  html[data-keyboard-open] .app-main-shell { padding-bottom: calc(var(--keyboard-safe-bottom) + 4rem); }
+  html[data-keyboard-open] .mobile-bottom-tab-bar, html[data-text-entry-active] .mobile-bottom-tab-bar { display: none; }
+  [data-mobile-inventory] [aria-label="Branch stock filters"] { margin-block: 0; }
+  [data-mobile-inventory]:has(input[type="search"]:focus) [aria-label="Branch stock filters"] { display: none; }
+  [data-mobile-inventory]:has(input[type="search"]:focus) [data-inventory-actions] { display: none; }
+}
+
 .app-shell-root {
   min-width: 0;
   max-width: 100%;
@@ -1327,6 +1347,17 @@ main#main-content { animation: fade-in-up .25s ease-out; }
 .pos-branch-banner [data-effective-store] > div:last-child:not(.font-semibold) { margin-top: 0; margin-left: auto; }
 @media (max-width: 639px) {
   .pos-branch-banner [data-effective-store] > div:last-child:not(.font-semibold) { display: none; }
+  .pos-branch-banner { margin-bottom: .25rem; }
+  .pos-branch-banner [data-effective-store] { padding: .25rem .5rem; font-size: .75rem; }
+  .app-shell-root:has([data-pos-welcome-shelf]) [data-pos-welcome-shelf] { margin-block: .25rem; }
+  [data-pos-welcome-shelf] button { min-height: 44px; }
+  html[data-text-entry-active] [data-pos-welcome-shelf] { display: none; }
+  [data-pos-cart="empty"][data-pos-till-open="true"] [data-pos-cart-card],
+  [data-pos-cart="empty"][data-pos-till-open="true"] [data-pos-checkout-card] { display: none; }
+  [data-pos-cart="empty"][data-pos-till-open="true"] { padding-bottom: 5rem; }
+  #pos-product-results { z-index: 30; }
+  [data-pos-mobile-cart-bar] { z-index: 45; }
+  body:has([data-pos-mobile-cart-checkout-body]) [data-mobile-billing-notice] { visibility: hidden; }
 }
 
 /* POS finishing pass: align scan targets and keep the default checkout short. */

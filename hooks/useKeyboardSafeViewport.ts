@@ -24,7 +24,7 @@ function getViewportState(): KeyboardSafeViewport {
   const viewportHeight = Math.round(visualViewport?.height ?? layoutHeight);
   const viewportOffsetTop = Math.round(visualViewport?.offsetTop ?? 0);
   const bottomInset = Math.max(0, Math.round(layoutHeight - viewportHeight - viewportOffsetTop));
-  const keyboardOpen = bottomInset > 80;
+  const keyboardOpen = bottomInset > 80 && (visualViewport?.scale ?? 1) === 1;
 
   return {
     keyboardOpen,
@@ -58,19 +58,25 @@ export function useKeyboardSafeViewport(): KeyboardSafeViewport {
     window.visualViewport?.addEventListener('resize', update);
     window.visualViewport?.addEventListener('scroll', update);
 
+    let focusFrame = 0;
     const updateTextEntryState = () => {
+      window.cancelAnimationFrame(focusFrame);
+      focusFrame = window.requestAnimationFrame(() => {
       const active = document.activeElement;
-      const textEntryActive = active instanceof HTMLInputElement
+      const textEntryActive = (active instanceof HTMLInputElement && !['checkbox', 'radio', 'button', 'submit', 'reset', 'hidden'].includes(active.type))
         || active instanceof HTMLTextAreaElement
         || active instanceof HTMLSelectElement;
       document.documentElement.toggleAttribute('data-text-entry-active', textEntryActive);
+      });
     };
 
+    updateTextEntryState();
     document.addEventListener('focusin', updateTextEntryState);
     document.addEventListener('focusout', updateTextEntryState);
 
     return () => {
       window.cancelAnimationFrame(frame);
+      window.cancelAnimationFrame(focusFrame);
       window.removeEventListener('resize', update);
       window.removeEventListener('orientationchange', update);
       window.visualViewport?.removeEventListener('resize', update);

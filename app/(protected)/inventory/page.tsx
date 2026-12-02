@@ -2,7 +2,8 @@ import { inventoryAvailability } from '@/lib/food/inventory-presentation';
 import { dishSettingsHref, isFoodBusiness } from '@/lib/food/business';
 import PageHeader from '@/components/PageHeader';
 import RefreshIndicator from '@/components/RefreshIndicator';
-import SearchFilter from '@/components/SearchFilter';
+import InventorySearch from '@/components/inventory/InventorySearch';
+import { readBranchInventorySummary, countFilteredInventory, readFilteredInventoryPage, inventoryNameFilter, type InventoryFilter } from '@/lib/inventory/branch-summary';
 import Pagination from '@/components/Pagination';
 import { prisma } from '@/lib/prisma';
 import { requireBusinessAndOptionalStore } from '@/lib/auth';
@@ -30,7 +31,7 @@ function InventoryEmptyState({ q, totalCount }: { q: string; totalCount: number 
   );
 }
 
-export default async function InventoryPage(props: { searchParams?: Promise<{ q?: string; page?: string }> }) {
+export default async function InventoryPage(props: { searchParams?: Promise<{ q?: string; page?: string; stock?: string }> }) {
   const searchParams = await props.searchParams;
   const { business, store, stores, user } = await requireBusinessAndOptionalStore(['MANAGER', 'OWNER']);
   if (!business) {
@@ -48,15 +49,22 @@ export default async function InventoryPage(props: { searchParams?: Promise<{ q?
 
   const q = searchParams?.q?.trim() ?? '';
   const page = Math.max(1, parseInt(searchParams?.page ?? '1', 10) || 1);
+  const stock = searchParams?.stock;
+  const filter = stock === 'low' || stock === 'out' || stock === 'cost' ? stock as InventoryFilter : undefined;
 
+  const scope = { businessId: business.id, storeId: store.id, category: business.businessCategory };
+  const branchSummary = await readBranchInventorySummary(prisma, scope);
   const where = {
     businessId: business.id,
     active: true,
-    ...(q ? { name: { contains: q, mode: 'insensitive' as const } } : {}),
+    ...(q ? { name: inventoryNameFilter(q) } : {}),
   };
 
-  const loadInventory = (listPage: number) => prisma.product.findMany({
-        where,
+  const loadInventory = async (listPage: number) => {
+    const skip = (listPage - 1) * DEFAULT_PAGE_SIZE;
+    const ids = filter ? await readFilteredInventoryPage(prisma, scope, filter, q, skip, DEFAULT_PAGE_SIZE) : null;
+    return prisma.product.findMany({
+        where: ids ? { businessId: business.id, active: true, id: { in: ids } } : where,
         select: {
           id: true,
           name: true,
@@ -65,6 +73,7 @@ export default async function InventoryPage(props: { searchParams?: Promise<{ q?
           reorderPointBase: true,
           foodDish: { select: { stockMode: true, soldOut: true, lowAt: true } },
           defaultCostBasePence: true,
+          sellingPriceBasePence: true,
           productUnits: {
             select: {
               isBaseUnit: true,
@@ -77,14 +86,15 @@ export default async function InventoryPage(props: { searchParams?: Promise<{ q?
             select: { qtyOnHandBase: true, avgCostBasePence: true, knownValuePence: true, unvaluedQtyBase: true }
           }
         },
-        orderBy: { name: 'asc' },
-        skip: (listPage - 1) * DEFAULT_PAGE_SIZE,
+        orderBy: [{ name: 'asc' }, { id: 'asc' }],
+        skip: ids ? 0 : skip,
         take: DEFAULT_PAGE_SIZE,
       });
+  };
   const [totalCount, firstProducts] = await measureServerOperation(
     'page.inventory.load',
     () => Promise.all([
-      prisma.product.count({ where }),
+      filter ? countFilteredInventory(prisma, scope, filter, q) : prisma.product.count({ where }),
       loadInventory(page),
     ]),
     {
@@ -144,7 +154,7 @@ export default async function InventoryPage(props: { searchParams?: Promise<{ q?
   const mobileRows = [...inventoryRows].sort((left, right) => stockOrder(left) - stockOrder(right));
 
   return (
-    <div className="space-y-4 sm:space-y-5">
+    <div className="space-y-4 sm:space-y-5 max-sm:space-y-2" data-mobile-inventory>
       <PageHeader
         title="Inventory"
         compact
@@ -154,32 +164,40 @@ export default async function InventoryPage(props: { searchParams?: Promise<{ q?
 
       <div className="grid items-center gap-3 lg:grid-cols-[minmax(0,1fr)_auto]">
       <div className="w-full lg:col-start-1 lg:row-start-2 lg:max-w-xl">
-        <Suspense><SearchFilter placeholder="Search products…" /></Suspense>
+        <Suspense><InventorySearch /></Suspense>
       </div>
-      <div aria-label="Stock summary" className="grid grid-cols-2 gap-2 lg:col-span-2 lg:row-start-1 lg:gap-3 xl:grid-cols-4">
+      <div aria-label="Branch stock filters" className="hidden max-sm:grid grid-cols-4 gap-1">
+        {([['Products', branchSummary.products, undefined], ['Low stock', branchSummary.low, 'low'], ['Out of stock', branchSummary.out, 'out'], ['Needs a look', branchSummary.cost, 'cost']] as const).map(([label, count, value]) => {
+          const params = new URLSearchParams();
+          if (q) params.set('q', q);
+          if (value) params.set('stock', value);
+          return <Link key={label} href={`/inventory${params.size ? '?' + params.toString() : ''}`} aria-label={`${label} ${count}`} aria-current={filter === value ? 'true' : undefined} className={`flex min-h-11 min-w-0 flex-col items-center justify-center rounded-lg border px-1 py-1 text-center text-[10px] leading-tight ${filter === value ? 'border-accent bg-accentSoft text-accent' : 'border-slate-200 bg-white text-slate-700'}`}><span>{label}</span><span className="text-base font-bold tabular-nums">{count}</span></Link>;
+        })}
+      </div>
+      <div aria-label="Stock summary" className="hidden sm:grid grid-cols-2 gap-2 lg:col-span-2 lg:row-start-1 lg:gap-3 xl:grid-cols-4">
         <div className="rounded-2xl border border-black/5 bg-white px-3 py-2 shadow-card lg:px-4 lg:py-3">
           <div className="text-xs font-semibold uppercase tracking-[0.14em] text-black/45">Products</div>
-          <div className="mt-1 text-xl font-bold tabular-nums lg:mt-2 lg:text-2xl text-ink">{totalCount}</div>
+          <div className="mt-1 text-xl font-bold tabular-nums lg:mt-2 lg:text-2xl text-ink">{branchSummary.products}</div>
           <div className="mt-0.5 text-[11px] leading-tight text-black/50 lg:mt-1 lg:text-xs"><span className="lg:hidden">In catalogue</span><span className="hidden lg:inline">Active in catalogue</span></div>
         </div>
         <div className="rounded-2xl border border-amber-200 bg-amber-50 px-3 py-2 shadow-card lg:px-4 lg:py-3">
           <div className="text-xs font-semibold uppercase tracking-[0.14em] text-amber-700/70">Low stock</div>
-          <div className="mt-1 text-xl font-bold tabular-nums lg:mt-2 lg:text-2xl text-amber-800">{lowStockCount}</div>
-          <div className="mt-0.5 text-[11px] leading-tight text-amber-800 lg:mt-1 lg:text-xs lg:text-amber-600/70">On this page</div>
+          <div className="mt-1 text-xl font-bold tabular-nums lg:mt-2 lg:text-2xl text-amber-800">{branchSummary.low}</div>
+          <div className="mt-0.5 text-[11px] leading-tight text-amber-800 lg:mt-1 lg:text-xs lg:text-amber-600/70">In this branch</div>
         </div>
         <div className="rounded-2xl border border-rose-200 bg-rose-50 px-3 py-2 shadow-card lg:px-4 lg:py-3">
           <div className="text-xs font-semibold uppercase tracking-[0.14em] text-rose-700/70">Out of stock</div>
-          <div className="mt-1 text-xl font-bold tabular-nums lg:mt-2 lg:text-2xl text-rose-700">{outOfStockCount}</div>
-          <div className="mt-0.5 text-[11px] leading-tight text-rose-800 lg:mt-1 lg:text-xs lg:text-rose-600/70">On this page</div>
+          <div className="mt-1 text-xl font-bold tabular-nums lg:mt-2 lg:text-2xl text-rose-700">{branchSummary.out}</div>
+          <div className="mt-0.5 text-[11px] leading-tight text-rose-800 lg:mt-1 lg:text-xs lg:text-rose-600/70">In this branch</div>
         </div>
         <div className="rounded-2xl border border-sky-200 bg-sky-50 px-3 py-2 shadow-card lg:px-4 lg:py-3">
           <div className="text-xs font-semibold uppercase tracking-[0.14em] text-sky-700/70"><span className="lg:hidden">Needs a look</span><span className="hidden lg:inline">Cost drift</span></div>
-          <div className="mt-1 text-xl font-bold tabular-nums lg:mt-2 lg:text-2xl text-sky-800">{costDriftCount}</div>
-          <div className="mt-0.5 text-[11px] leading-tight text-sky-800 lg:mt-1 lg:text-xs lg:text-sky-600/70"><span className="lg:hidden">On this page</span><span className="hidden lg:inline">Avg cost differs on this page</span></div>
+          <div className="mt-1 text-xl font-bold tabular-nums lg:mt-2 lg:text-2xl text-sky-800">{branchSummary.cost}</div>
+          <div className="mt-0.5 text-[11px] leading-tight text-sky-800 lg:mt-1 lg:text-xs lg:text-sky-600/70"><span className="lg:hidden">In this branch</span><span className="hidden lg:inline">Avg cost differs in this branch</span></div>
         </div>
       </div>
 
-      <div className="flex gap-2 lg:hidden">
+      <div className="flex gap-2 lg:hidden" data-inventory-actions>
         <Link className="btn-primary min-h-11 flex-1 text-center" href="/inventory/stocktake">Stocktake</Link>
         <details className="relative">
           <summary className="btn-secondary min-h-11 cursor-pointer list-none [&::-webkit-details-marker]:hidden">More</summary>
@@ -202,8 +220,8 @@ export default async function InventoryPage(props: { searchParams?: Promise<{ q?
         </div>
       </div>
 
-      <div className="card p-4 sm:p-6">
-        <div className="mb-4 flex items-start justify-between gap-3">
+      <div className="card p-4 sm:p-6 max-sm:p-2">
+        <div className="mb-4 flex items-start justify-between gap-3 max-sm:hidden">
           <div>
             <h2 className="text-lg font-display font-semibold">Current stock</h2>
             <p className="mt-1 text-sm text-black/55 lg:hidden">
@@ -224,13 +242,29 @@ export default async function InventoryPage(props: { searchParams?: Promise<{ q?
           </div>
         ) : null}
 
-        {costDriftCount > 0 && <details className="mb-4 rounded-xl border border-slate-200 px-3 text-sm text-slate-700 lg:hidden">
+        {costDriftCount > 0 && <details className="mb-4 rounded-xl border border-slate-200 px-3 text-sm text-slate-700 lg:hidden max-sm:hidden">
           <summary className="min-h-11 cursor-pointer py-3 font-medium">Why do some costs differ?</summary>
           <p className="pb-3">The average cost comes from what you actually paid for stock, so it can differ from the product&apos;s default cost. Stock value uses the exact amounts.</p>
         </details>}
 
         {/* Mobile cards */}
-        <div className="space-y-3 lg:hidden">
+        <div className="hidden max-sm:block divide-y divide-slate-100">
+          {mobileRows.length === 0 ? <InventoryEmptyState q={q} totalCount={totalCount} /> :
+            mobileRows.map(({ product, formatted, status, isLow, isOut, dish, stockValue }) => (
+              <Link key={product.id} href={dish ? dishSettingsHref(product.id) : `/products/${product.id}`} className="flex min-h-11 min-w-0 items-center justify-between gap-2 px-2 py-2">
+                <div className="min-w-0 flex-1">
+                  <div className="break-words text-sm font-semibold text-ink">{[product.name, product.publisher, product.edition].filter(Boolean).join(' · ')}</div>
+                  <div className="text-xs text-slate-600">{formatted}</div>
+                  {!dish && <div className="text-xs text-slate-600">Stock value: {stockValue == null ? 'Cost review needed' : formatMoney(stockValue, business.currency)}</div>}
+                </div>
+                <div className="shrink-0 text-right">
+                  <div className="text-sm font-semibold text-ink">{formatMoney(product.sellingPriceBasePence, business.currency)}</div>
+                  <span className={`text-xs font-medium ${isOut ? 'text-rose-700' : isLow ? 'text-amber-700' : 'text-emerald-700'}`}>{status}</span>
+                </div>
+              </Link>
+            ))}
+        </div>
+        <div className="hidden sm:block space-y-3 lg:hidden">
           {inventoryRows.length === 0 ? (
             <InventoryEmptyState q={q} totalCount={totalCount} />
           ) : (
@@ -345,7 +379,7 @@ export default async function InventoryPage(props: { searchParams?: Promise<{ q?
             </tbody>
           </table>
         </div>
-        <Pagination documentNavigation currentPage={currentPage} totalPages={totalPages} basePath="/inventory" searchParams={{ q: q || undefined }} />
+        <Pagination documentNavigation currentPage={currentPage} totalPages={totalPages} basePath="/inventory" searchParams={{ q: q || undefined, stock: filter }} />
       </div>
     </div>
   );

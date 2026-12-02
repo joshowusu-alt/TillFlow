@@ -185,7 +185,7 @@ export default function BottomTabBar({ userRole }: { userRole: AppRole }) {
           );
 
           return (
-            <li key={tab.label} className="flex-1">
+            <li key={tab.label} className={tab.opensMenu ? 'flex-1 max-sm:hidden' : 'flex-1'}>
               {tab.opensMenu ? (
                 <button
                   type="button"

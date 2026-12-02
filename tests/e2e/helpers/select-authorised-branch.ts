@@ -8,7 +8,7 @@ export async function selectAuthorisedOperationalStore(page: Page) {
   const search = page.getByLabel(/search products/i).or(page.locator('input[type="search"]')).first();
   if (await search.isVisible().catch(() => false)) return;
 
-  const switcher = page.locator('#operational-store-switcher').last();
+  const switcher = page.locator('select[id="operational-store-switcher"]:visible').first();
   if ((await switcher.count()) === 0) return;
 
   const optionValues = await switcher.locator('option').evaluateAll((options) =>
