@@ -172,8 +172,8 @@ jobs:
       - name: Focused POS/financial unit safety
         run: npm run test:pos-safety:unit
 
-      - name: Install Playwright Chromium and WebKit
-        run: npx playwright install --with-deps chromium webkit
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
 
       - name: Offline retry, reload and lost-response browser regression
         run: node scripts/commercial-offline-retry-browser.cjs
@@ -240,9 +240,6 @@ jobs:
           PLAYWRIGHT_BASE_URL: http://localhost:6200
         run: npm run test:e2e:ui-programme
 
-      - name: Real cash offline, stalled checkout and committed-response-loss browser regression
-        run: node scripts/offline-cash-checkout-browser.cjs
-
       - name: Upload POS-safety artifacts
         if: always()
         uses: actions/upload-artifact@v4
@@ -253,8 +250,55 @@ jobs:
             docs/loading/GATE_E_LABORATORY_BENCHMARK.md
             docs/loading/GATE_F_POS_STABILITY.md
             tmp/ui-programme-evidence/**
-            tmp/offline-cash-evidence/**
             .ci-server.log
+          if-no-files-found: ignore
+
+  cash-offline-browser:
+    name: cash-offline-browser (${{ matrix.browser }})
+    needs: [build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, webkit]
+    env:
+      DATABASE_URL: file:./ci-pos-safety.db
+      BASE_URL: http://localhost:6200
+      OFFLINE_CASH_BROWSER: ${{ matrix.browser }}
+      VERCEL_ENV: preview
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Prepare disposable job-local SQLite
+        run: npm run db:prepare:ci
+      - uses: actions/download-artifact@v4
+        with:
+          name: next-build
+          path: .next
+      - name: Install browser
+        run: npx playwright install --with-deps ${{ matrix.browser }}
+      - name: Start local app
+        run: |
+          set -euo pipefail
+          npm run start -- -p 6200 > .ci-cash-browser.log 2>&1 &
+          for i in {1..60}; do
+            if curl -fsS "$BASE_URL/login" >/dev/null; then exit 0; fi
+            sleep 1
+          done
+          cat .ci-cash-browser.log
+          exit 1
+      - name: Real cash offline, stalled checkout and committed-response-loss browser regression
+        run: node scripts/offline-cash-checkout-browser.cjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: offline-cash-evidence-${{ matrix.browser }}
+          path: tmp/offline-cash-evidence/*.png
           if-no-files-found: ignore
 
   purchases-visual-evidence:

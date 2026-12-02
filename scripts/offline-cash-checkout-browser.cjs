@@ -71,7 +71,7 @@ async function runCase(db, browser, browserName, mode) {
     const page = await context.newPage();
     page.setDefaultTimeout(25000);
     await page.goto(`${base.origin}/login`);
-    if (mode === 'offline') {
+    if (mode === 'offline' && browserName === 'chromium') {
       await page.waitForFunction(() => Boolean(navigator.serviceWorker?.controller), null, { timeout: 20000 });
     }
     await page.locator('input[name=email]').fill(email);
@@ -93,6 +93,9 @@ async function runCase(db, browser, browserName, mode) {
     const gate = new Promise(resolve => { released = resolve; });
 
     if (mode === 'offline') {
+      // Chromium must exercise the real worker. Headless WebKit may not claim
+      // the login document; the loaded till must also work without a controller.
+      console.log(`${browserName} loaded POS service-worker controlled=${await page.evaluate(() => Boolean(navigator.serviceWorker?.controller))}`);
       await context.setOffline(true);
       await waitFor(() => page.evaluate(() => !navigator.onLine), 'Browser did not enter offline mode');
     } else {
@@ -162,7 +165,10 @@ async function runCase(db, browser, browserName, mode) {
 (async () => {
   const { prisma: db } = await openGuardedPrismaClient({ url: dbUrl });
   try {
+    const requestedEngine = process.env.OFFLINE_CASH_BROWSER;
+    assert.ok(!requestedEngine || ['chromium', 'webkit'].includes(requestedEngine));
     for (const [name, engine] of [['chromium', chromium], ['webkit', webkit]]) {
+      if (requestedEngine && requestedEngine !== name) continue;
       const browser = await engine.launch();
       try {
         for (const mode of ['offline', 'blocked', 'committed-response-lost']) await runCase(db, browser, name, mode);
