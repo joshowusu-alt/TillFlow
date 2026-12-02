@@ -110,6 +110,14 @@ describe('processOfflineSale — offline lifecycle', () => {
     const result = await processOfflineSale(payload, USER);
 
     expect(result).toEqual({ success: true, status: 'synced', invoiceId: 'inv-new' });
+    expect(prismaMock.salesInvoice.findFirst).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({
+        businessId: USER.businessId,
+        OR: expect.arrayContaining([
+          { externalRef: { in: expect.arrayContaining(['OFFLINE_SYNC:idem-abc123', 'POS_ONLINE:idem-abc123']) } },
+        ]),
+      }),
+    }));
     expect(mockCreateSale).toHaveBeenCalledTimes(1);
     expect(mockCreateSale).toHaveBeenCalledWith(
       expect.objectContaining({
