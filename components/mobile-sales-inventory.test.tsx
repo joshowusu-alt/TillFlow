@@ -15,6 +15,7 @@ vi.mock('@/components/RefreshIndicator', () => ({ default: () => null }));
 vi.mock('@/components/SearchFilter', () => ({ default: () => <input type="search" aria-label="Search products" /> }));
 vi.mock('@/lib/prisma', () => ({
   prisma: {
+    $queryRaw: async () => [{ products: 3n, low: 1n, out: 1n, cost: 3n }],
     salesInvoice: { count: async () => 0, findMany: async () => [] },
     product: {
       count: async () => 3,

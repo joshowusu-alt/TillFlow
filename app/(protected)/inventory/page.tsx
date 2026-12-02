@@ -3,7 +3,7 @@ import { dishSettingsHref, isFoodBusiness } from '@/lib/food/business';
 import PageHeader from '@/components/PageHeader';
 import RefreshIndicator from '@/components/RefreshIndicator';
 import InventorySearch from '@/components/inventory/InventorySearch';
-import { branchInventorySummary, type InventoryFilter } from '@/lib/inventory/branch-summary';
+import { readBranchInventorySummary, countFilteredInventory, readFilteredInventoryPage, type InventoryFilter } from '@/lib/inventory/branch-summary';
 import Pagination from '@/components/Pagination';
 import { prisma } from '@/lib/prisma';
 import { requireBusinessAndOptionalStore } from '@/lib/auth';
@@ -52,24 +52,19 @@ export default async function InventoryPage(props: { searchParams?: Promise<{ q?
   const stock = searchParams?.stock;
   const filter = stock === 'low' || stock === 'out' || stock === 'cost' ? stock as InventoryFilter : undefined;
 
-  const branchProducts = await prisma.product.findMany({
-    where: { businessId: business.id, active: true },
-    select: {
-      id: true, defaultCostBasePence: true, reorderPointBase: true,
-      foodDish: { select: { stockMode: true, soldOut: true, lowAt: true } },
-      inventoryBalances: { where: { storeId: store.id }, select: { qtyOnHandBase: true, avgCostBasePence: true } },
-    },
-  });
-  const branchSummary = branchInventorySummary(business.businessCategory, branchProducts);
+  const scope = { businessId: business.id, storeId: store.id, category: business.businessCategory };
+  const branchSummary = await readBranchInventorySummary(prisma, scope);
   const where = {
     businessId: business.id,
     active: true,
-    ...(filter ? { id: { in: branchSummary.ids[filter] } } : {}),
     ...(q ? { name: { contains: q, mode: 'insensitive' as const } } : {}),
   };
 
-  const loadInventory = (listPage: number) => prisma.product.findMany({
-        where,
+  const loadInventory = async (listPage: number) => {
+    const skip = (listPage - 1) * DEFAULT_PAGE_SIZE;
+    const ids = filter ? await readFilteredInventoryPage(prisma, scope, filter, q, skip, DEFAULT_PAGE_SIZE) : null;
+    return prisma.product.findMany({
+        where: ids ? { businessId: business.id, active: true, id: { in: ids } } : where,
         select: {
           id: true,
           name: true,
@@ -91,14 +86,15 @@ export default async function InventoryPage(props: { searchParams?: Promise<{ q?
             select: { qtyOnHandBase: true, avgCostBasePence: true, knownValuePence: true, unvaluedQtyBase: true }
           }
         },
-        orderBy: { name: 'asc' },
-        skip: (listPage - 1) * DEFAULT_PAGE_SIZE,
+        orderBy: [{ name: 'asc' }, { id: 'asc' }],
+        skip: ids ? 0 : skip,
         take: DEFAULT_PAGE_SIZE,
       });
+  };
   const [totalCount, firstProducts] = await measureServerOperation(
     'page.inventory.load',
     () => Promise.all([
-      prisma.product.count({ where }),
+      filter ? countFilteredInventory(prisma, scope, filter, q) : prisma.product.count({ where }),
       loadInventory(page),
     ]),
     {

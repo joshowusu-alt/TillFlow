@@ -10,6 +10,7 @@ import PullToRefresh from '@/components/PullToRefresh';
 import { headers } from 'next/headers';
 import Link from 'next/link';
 import { getMerchantSubscriptionMessage } from '@/lib/subscription-lifecycle';
+import { isUrgentMobileBilling } from '@/lib/mobile-billing-notice';
 import { getOwnerSetupBannerState } from '@/lib/activation-setup-progress';
 import { getActivationStatusLabel } from '@/lib/activation-display';
 import BusinessNameSaver from '@/components/BusinessNameSaver';
@@ -148,8 +149,7 @@ export default async function ProtectedLayout({ children }: { children: React.Re
   const billingPrimaryBanner = (business as any).billingPrimaryBanner as string | null | undefined;
   const operationalRoute = ['/pos', '/inventory', '/purchases', '/expenses'].some((route) => pathname === route || pathname.startsWith(route + '/'));
   const billingDays = (business as any).billingDaysUntilBilling;
-  const urgentBilling = (typeof billingDays === 'number' && billingDays <= 3)
-    || /DUE_TODAY|OVERDUE|EXPIRED|RESTRICTED|CANCELLED|READ_ONLY/.test(billingAccessState);
+  const urgentBilling = isUrgentMobileBilling(billingAccessState, billingDays, (business as any).billingDaysLeftInTrial);
   const mobileBillingClass = operationalRoute && !urgentBilling ? 'max-sm:hidden' : 'mobile-billing-notice';
   const billingNextActionLabel = String((business as any).billingNextActionLabel ?? 'View billing');
   const billingNextActionHref = String((business as any).billingNextActionHref ?? '/settings/billing');

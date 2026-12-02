@@ -42,6 +42,7 @@ export async function readShellGeometry(page: Page) {
     const more = document.querySelector('[data-shell-more="true"]') as HTMLElement | null;
     const hamburger = document.querySelector('[data-shell-menu-button="true"]') as HTMLElement | null;
     const trustName = document.querySelector('[data-nav-trust-name="true"]') as HTMLElement | null;
+    const phoneSync = document.querySelector('[data-phone-sync-status]') as HTMLElement | null;
     const logo = document.querySelector('.app-shell-header a[aria-label*="TillFlow"]') as HTMLElement | null;
     const trustTrees = document.querySelectorAll('[data-nav-trust="true"]').length;
     const mainNav = document.querySelector('nav[aria-label="Main navigation"]') as HTMLElement | null;
@@ -72,6 +73,7 @@ export async function readShellGeometry(page: Page) {
       moreVisible: visible(more),
       hamburgerVisible: visible(hamburger),
       trustNameVisible: visible(trustName),
+      phoneSyncVisible: visible(phoneSync),
       logoVisible: visible(logo),
       logoHeight: logo?.getBoundingClientRect().height ?? 0,
       trustTrees,
@@ -122,7 +124,12 @@ export async function expectShellContract(
     return null;
   });
   expect(covered, 'Home/main content must not sit under the header').toBeNull();
-  expect(geo.trustNameVisible, 'owner identity visible').toBe(true);
+  const compactPhone = geo.width < 640;
+  expect(geo.trustNameVisible, 'owner header identity matches viewport').toBe(!compactPhone);
+  if (compactPhone) {
+    expect(geo.phoneSyncVisible, 'compact sync status remains visible').toBe(true);
+    await expect(page.locator('[data-phone-sync-status]')).toHaveText(/Sync ready|Offline/);
+  }
   expect(geo.logoVisible, 'logo visible').toBe(true);
   expect(geo.logoHeight, 'logo readable').toBeGreaterThanOrEqual(16);
   expect(geo.trustTrees, 'one identity tree').toBe(1);
@@ -133,8 +140,10 @@ export async function expectShellContract(
   }
 
   expect(geo.headerSignOutVisible).toBe(shellShowsHeaderSignOut(mode));
-  expect(geo.hamburgerVisible).toBe(shellShowsHeaderHamburger(mode, isPosRoute));
-  expect(geo.moreVisible).toBe(shellUsesBottomTabs(mode, isPosRoute));
+  expect(geo.hamburgerVisible).toBe(compactPhone || shellShowsHeaderHamburger(mode, isPosRoute));
+  if (!options.keepFocus) expect(geo.bottomVisible, 'bottom navigation remains visible outside POS when not typing').toBe(shellUsesBottomTabs(mode, isPosRoute));
+  expect(geo.moreVisible).toBe(!compactPhone && shellUsesBottomTabs(mode, isPosRoute) && geo.bottomVisible);
+  expect(Number(geo.hamburgerVisible) + Number(geo.moreVisible), 'no duplicate menu entry').toBeLessThanOrEqual(1);
 
   if (geo.bottomVisible && geo.bottomTop !== null) {
     const navHeight = geo.height - geo.bottomTop;
@@ -177,7 +186,7 @@ export async function expectShellContract(
 export async function expectSignOutReachable(page: Page, isPosRoute: boolean) {
   const { geo, mode } = await expectShellContract(page, isPosRoute);
   if (geo.headerSignOutVisible) return { geo, mode };
-  if (isPosRoute) {
+  if (isPosRoute || geo.width < 640) {
     const hamburger = page.locator('[data-shell-menu-button="true"]');
     await expect(hamburger).toBeVisible();
     const box = await hamburger.boundingBox();
@@ -190,6 +199,10 @@ export async function expectSignOutReachable(page: Page, isPosRoute: boolean) {
     }
     await hamburger.click({ force: true });
     await expect(page.locator('[data-shell-signout="drawer"]').first()).toBeVisible();
+    if (geo.width < 640) {
+      await expect(page.locator('[data-phone-menu-user]')).toBeVisible();
+      await expect(page.locator('[data-phone-menu-user]')).not.toBeEmpty();
+    }
     await page.keyboard.press('Escape');
     const overlay = page.locator('[data-shell-drawer-overlay="true"]');
     if (await overlay.isVisible().catch(() => false)) {

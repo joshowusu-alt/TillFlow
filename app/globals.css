@@ -1347,7 +1347,8 @@ main#main-content { animation: fade-in-up .25s ease-out; }
 .pos-branch-banner [data-effective-store] > div:last-child:not(.font-semibold) { margin-top: 0; margin-left: auto; }
 @media (max-width: 639px) {
   .pos-branch-banner [data-effective-store] > div:last-child:not(.font-semibold) { display: none; }
-  .pos-branch-banner { display: none; }
+  .pos-branch-banner { margin-bottom: .25rem; }
+  .pos-branch-banner [data-effective-store] { padding: .25rem .5rem; font-size: .75rem; }
   .app-shell-root:has([data-pos-welcome-shelf]) [data-pos-welcome-shelf] { margin-block: .25rem; }
   [data-pos-welcome-shelf] button { min-height: 44px; }
   html[data-text-entry-active] [data-pos-welcome-shelf] { display: none; }

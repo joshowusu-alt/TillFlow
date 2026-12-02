@@ -623,9 +623,9 @@ export default function TopNav({
             <NavTrustPanel user={user} storeName={storeName} isOnline={isOnline} todaySales={liveTodaySales} />
             <div className="hidden min-w-0 items-center gap-1 max-sm:flex">
               <Suspense fallback={<span className="truncate text-xs">{storeName || 'Select branch'}</span>}>
-                <OperationalStoreSwitcher stores={stores} selectedStoreId={storeId} selectedStoreName={storeName} canSwitch={canSwitchStore} />
+                <OperationalStoreSwitcher stores={stores} selectedStoreId={storeId} selectedStoreName={storeName} canSwitch={canSwitchStore} controlLabel={isPosRoute ? 'Recording in branch' : 'Operating branch'} />
               </Suspense>
-              <span className={isOnline ? 'status-badge-online' : 'status-badge-offline'}>{isOnline ? 'Sync ready' : 'Offline'}</span>
+              <span data-phone-sync-status className={isOnline ? 'status-badge-online' : 'status-badge-offline'}>{isOnline ? 'Sync ready' : 'Offline'}</span>
             </div>
             <button
               type="button"
