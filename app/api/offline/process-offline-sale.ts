@@ -11,6 +11,7 @@ import {
   type OfflineSaleHashLine,
 } from '@/lib/offline/payload-hash';
 import { parsePlateSelection } from '@/lib/food/parse-plate';
+import { saleAttemptReferenceAliases } from '@/lib/payments/sale-attempt-reference';
 
 export const CLOCK_SKEW_REVIEW_MS = 24 * 60 * 60 * 1000;
 export const LATE_OFFLINE_SALE_SOURCE = 'LATE_OFFLINE';
@@ -76,7 +77,7 @@ function reject(reason: string): ProcessOfflineSaleResult {
 
 function externalRefsFor(payload: OfflineSalePayload): string[] {
   const key = payload.idempotencyKey?.trim() || payload.id;
-  const refs = [`OFFLINE_SYNC:${key}`];
+  const refs = saleAttemptReferenceAliases(`OFFLINE_SYNC:${key}`);
   if (payload.id && payload.id !== key) {
     refs.push(`OFFLINE_SYNC:${payload.id}`);
   }
@@ -387,6 +388,7 @@ export async function processOfflineSale(
           id: true,
           storeId: true,
           tillId: true,
+          shiftId: true,
           cashierUserId: true,
           customerId: true,
           lines: {
