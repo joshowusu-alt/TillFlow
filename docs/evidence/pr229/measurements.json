@@ -1,0 +1,166 @@
+[
+  {
+    "name": "01-till-empty",
+    "width": 390,
+    "scroll": 390,
+    "body": 390,
+    "inputs": [
+      {
+        "type": "text",
+        "size": 16
+      }
+    ]
+  },
+  {
+    "name": "02-till-search",
+    "width": 390,
+    "scroll": 390,
+    "body": 390,
+    "inputs": [
+      {
+        "type": "text",
+        "size": 16
+      }
+    ]
+  },
+  {
+    "name": "03-cart",
+    "width": 390,
+    "scroll": 390,
+    "body": 390,
+    "inputs": [
+      {
+        "type": "text",
+        "size": 16
+      },
+      {
+        "type": "number",
+        "size": 16
+      }
+    ]
+  },
+  {
+    "name": "04-payment",
+    "width": 390,
+    "scroll": 390,
+    "body": 390,
+    "inputs": [
+      {
+        "type": "text",
+        "size": 16
+      },
+      {
+        "type": "select-one",
+        "size": 16
+      },
+      {
+        "type": "select-one",
+        "size": 16
+      },
+      {
+        "type": "number",
+        "size": 16
+      },
+      {
+        "type": "select-one",
+        "size": 16
+      },
+      {
+        "type": "number",
+        "size": 16
+      }
+    ]
+  },
+  {
+    "name": "05-payment-keyboard-emulated",
+    "width": 390,
+    "scroll": 390,
+    "body": 390,
+    "inputs": [
+      {
+        "type": "text",
+        "size": 16
+      },
+      {
+        "type": "select-one",
+        "size": 16
+      },
+      {
+        "type": "select-one",
+        "size": 16
+      },
+      {
+        "type": "number",
+        "size": 16
+      },
+      {
+        "type": "select-one",
+        "size": 16
+      },
+      {
+        "type": "number",
+        "size": 16
+      }
+    ]
+  },
+  {
+    "name": "06-inventory",
+    "width": 390,
+    "scroll": 390,
+    "body": 390,
+    "inputs": [
+      {
+        "type": "search",
+        "size": 16
+      }
+    ]
+  },
+  {
+    "name": "07-inventory-low",
+    "width": 390,
+    "scroll": 390,
+    "body": 390,
+    "inputs": [
+      {
+        "type": "search",
+        "size": 16
+      }
+    ]
+  },
+  {
+    "name": "08-inventory-out",
+    "width": 390,
+    "scroll": 390,
+    "body": 390,
+    "inputs": [
+      {
+        "type": "search",
+        "size": 16
+      }
+    ]
+  },
+  {
+    "name": "09-inventory-cost",
+    "width": 390,
+    "scroll": 390,
+    "body": 390,
+    "inputs": [
+      {
+        "type": "search",
+        "size": 16
+      }
+    ]
+  },
+  {
+    "name": "10-inventory-search",
+    "width": 390,
+    "scroll": 390,
+    "body": 390,
+    "inputs": [
+      {
+        "type": "search",
+        "size": 16
+      }
+    ]
+  }
+]

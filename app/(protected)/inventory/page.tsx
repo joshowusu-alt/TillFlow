@@ -3,7 +3,7 @@ import { dishSettingsHref, isFoodBusiness } from '@/lib/food/business';
 import PageHeader from '@/components/PageHeader';
 import RefreshIndicator from '@/components/RefreshIndicator';
 import InventorySearch from '@/components/inventory/InventorySearch';
-import { readBranchInventorySummary, countFilteredInventory, readFilteredInventoryPage, type InventoryFilter } from '@/lib/inventory/branch-summary';
+import { readBranchInventorySummary, countFilteredInventory, readFilteredInventoryPage, inventoryNameFilter, type InventoryFilter } from '@/lib/inventory/branch-summary';
 import Pagination from '@/components/Pagination';
 import { prisma } from '@/lib/prisma';
 import { requireBusinessAndOptionalStore } from '@/lib/auth';
@@ -57,7 +57,7 @@ export default async function InventoryPage(props: { searchParams?: Promise<{ q?
   const where = {
     businessId: business.id,
     active: true,
-    ...(q ? { name: { contains: q, mode: 'insensitive' as const } } : {}),
+    ...(q ? { name: inventoryNameFilter(q) } : {}),
   };
 
   const loadInventory = async (listPage: number) => {

@@ -1,6 +1,12 @@
 import { inventoryAvailability } from '@/lib/food/inventory-presentation';
 import { isFoodBusiness } from '@/lib/food/business';
 import { Prisma, type PrismaClient } from '@prisma/client';
+import { isSqliteRuntimeEnv } from '@/lib/database-runtime';
+
+/** SQLite's LIKE is case-insensitive for ASCII names and its Prisma client rejects mode. */
+export function inventoryNameFilter(search: string, sqlite = isSqliteRuntimeEnv(process.env)) {
+  return { contains: search, ...(sqlite ? {} : { mode: 'insensitive' as const }) };
+}
 
 type Product = {
   id: string;
