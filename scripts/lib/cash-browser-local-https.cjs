@@ -18,6 +18,11 @@ const server = https.createServer({
     path: request.url,
     headers: {
       ...request.headers,
+      // next start reports its own bound host:port (127.0.0.1:6201) as request.nextUrl.host,
+      // so the app's CSRF origin check rejects browser Origin/Referer 127.0.0.1:6200 (403).
+      // Present the upstream origin to the app; the browser still talks TLS on 6200.
+      ...(request.headers.origin && request.headers.origin !== 'null' ? { origin: request.headers.origin.replace('https://127.0.0.1:6200', 'http://127.0.0.1:6201') } : {}),
+      ...(request.headers.referer ? { referer: request.headers.referer.replace('https://127.0.0.1:6200', 'http://127.0.0.1:6201') } : {}),
       host: '127.0.0.1:6200',
       'x-forwarded-host': '127.0.0.1:6200',
       'x-forwarded-proto': 'https',
