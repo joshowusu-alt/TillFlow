@@ -281,7 +281,12 @@ jobs:
           name: next-build
           path: .next
       - name: Install browser
-        run: npx playwright install --with-deps ${{ matrix.browser }}
+        run: |
+          if [ "$OFFLINE_CASH_BROWSER" = "webkit" ]; then
+            npx playwright install --with-deps chromium webkit
+          else
+            npx playwright install --with-deps chromium
+          fi
       - name: Start local app
         run: |
           set -euo pipefail

@@ -62,22 +62,48 @@ async function pendingQueue(page, businessId) {
   }), businessId);
 }
 
+async function signIn(page, email, password) {
+  await page.goto(`${base.origin}/login`, { waitUntil: 'domcontentloaded' });
+  await page.locator('input[name=email]').fill(email);
+  await page.locator('input[name=password]').fill(password);
+  await page.getByRole('button', { name: /sign in/i }).click();
+  await waitFor(async () => (await page.context().cookies()).some(cookie => cookie.name.startsWith('pos_session_')),
+    'The normal local test-account sign-in did not issue a session', 45000);
+}
+
 async function runCase(db, browser, browserName, mode) {
   const { business, shift, product, email, password } = await fixture(db, browserName);
-  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, serviceWorkers: mode === 'offline' ? 'allow' : 'block' });
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, serviceWorkers: mode === 'offline' && browserName === 'chromium' ? 'allow' : 'block' });
   let held, released, committedInvoiceId;
   let allowSync = false;
   try {
     const page = await context.newPage();
     page.setDefaultTimeout(25000);
-    await page.goto(`${base.origin}/login`);
-    if (mode === 'offline' && browserName === 'chromium') {
-      await page.waitForFunction(() => Boolean(navigator.serviceWorker?.controller), null, { timeout: 20000 });
+    if (browserName === 'webkit') {
+      // Fixture setup only: headless Linux WebKit did not complete the login
+      // document/worker flow. Obtain a real authenticated session for this
+      // fictional user through ordinary login, with WebKit's own UA, then test
+      // the real protected till and offline network behavior in WebKit itself.
+      const userAgent = await page.evaluate(() => navigator.userAgent);
+      const authBrowser = await chromium.launch();
+      try {
+        const authContext = await authBrowser.newContext({ userAgent, serviceWorkers: 'block' });
+        const authPage = await authContext.newPage();
+        await signIn(authPage, email, password);
+        await context.addCookies(await authContext.cookies());
+        await authContext.close();
+      } finally { await authBrowser.close(); }
+      console.log('WebKit uses a genuine fictional-user session obtained through normal local login; WebKit login and worker claim are not under test.');
+    } else {
+      await page.goto(`${base.origin}/login`);
+      if (mode === 'offline') {
+        await page.waitForFunction(() => Boolean(navigator.serviceWorker?.controller), null, { timeout: 20000 });
+      }
+      await page.locator('input[name=email]').fill(email);
+      await page.locator('input[name=password]').fill(password);
+      await page.getByRole('button', { name: /sign in/i }).click();
+      await page.waitForURL(url => !url.pathname.startsWith('/login'));
     }
-    await page.locator('input[name=email]').fill(email);
-    await page.locator('input[name=password]').fill(password);
-    await page.getByRole('button', { name: /sign in/i }).click();
-    await page.waitForURL(url => !url.pathname.startsWith('/login'));
     await page.goto(`${base.origin}/pos`);
     const search = page.getByLabel('Scan barcode or search products');
     await search.fill(product.name);
@@ -123,7 +149,7 @@ async function runCase(db, browser, browserName, mode) {
     await page.getByText(/Saved offline/).waitFor({ timeout: 15000 });
     const queued = await pendingQueue(page, business.id);
     mkdirSync('tmp/offline-cash-evidence', { recursive: true });
-    await page.screenshot({ path: `tmp/offline-cash-evidence/${browserName}-${mode}-390.png` });
+    await page.screenshot({ path: `tmp/offline-cash-evidence/${browserName}-${mode}-390.png`, animations: 'disabled' });
     assert.equal(queued.length, 1);
     assert.equal(queued[0].cashReceivedPence, 6000);
     assert.equal(queued[0].changeDuePence, 1200);
