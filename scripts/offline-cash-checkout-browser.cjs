@@ -9,7 +9,7 @@ const { openGuardedPrismaClient } = require('./lib/guarded-prisma.cjs');
 
 const base = new URL(process.env.BASE_URL || 'http://localhost:6200');
 const dbUrl = process.env.DATABASE_URL;
-assert.equal(base.protocol, 'http:');
+assert.ok(['http:', 'https:'].includes(base.protocol));
 assert.ok(['localhost', '127.0.0.1'].includes(base.hostname));
 assert.equal(dbUrl, 'file:./ci-pos-safety.db', 'Only the disposable POS CI SQLite file is allowed');
 assert.ok(!process.env.TILLFLOW_TEST_DATABASE_URL || process.env.TILLFLOW_TEST_DATABASE_URL === dbUrl);
@@ -73,7 +73,7 @@ async function signIn(page, email, password) {
 
 async function runCase(db, browser, browserName, mode) {
   const { business, shift, product, email, password } = await fixture(db, browserName);
-  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, serviceWorkers: mode === 'offline' && browserName === 'chromium' ? 'allow' : 'block' });
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, ignoreHTTPSErrors: base.protocol === 'https:', serviceWorkers: mode === 'offline' ? 'allow' : 'block' });
   let held, released, committedInvoiceId;
   let allowSync = false;
   let page;
@@ -81,37 +81,22 @@ async function runCase(db, browser, browserName, mode) {
     page = await context.newPage();
     page.on('pageerror', error => console.error(`Fixture ${browserName} page error: ${error.message}`));
     page.setDefaultTimeout(25000);
-    if (browserName === 'webkit') {
-      // Fixture setup only: headless Linux WebKit did not complete the login
-      // document/worker flow. Obtain a real authenticated session for this
-      // fictional user through ordinary login, with WebKit's own UA, then test
-      // the real protected till and offline network behavior in WebKit itself.
-      const userAgent = await page.evaluate(() => navigator.userAgent);
-      const authBrowser = await chromium.launch();
-      try {
-        const authContext = await authBrowser.newContext({ userAgent, serviceWorkers: 'block' });
-        const authPage = await authContext.newPage();
-        await signIn(authPage, email, password);
-        await context.addCookies(await authContext.cookies());
-        await authContext.close();
-      } finally { await authBrowser.close(); }
-      console.log('WebKit uses a genuine fictional-user session obtained through normal local login; WebKit login and worker claim are not under test.');
-    } else {
-      await page.goto(`${base.origin}/login`);
-      if (mode === 'offline') {
-        await page.waitForFunction(() => Boolean(navigator.serviceWorker?.controller), null, { timeout: 20000 });
+    page.on('requestfailed', request => {
+      if (new URL(request.url()).origin === base.origin && request.url().includes('/_next/static/')) {
+        console.error(`Fixture static request failed: ${new URL(request.url()).pathname} ${request.failure()?.errorText}`);
       }
-      await page.locator('input[name=email]').fill(email);
-      await page.locator('input[name=password]').fill(password);
-      await page.getByRole('button', { name: /sign in/i }).click();
-      await page.waitForURL(url => !url.pathname.startsWith('/login'));
+    });
+    if (mode === 'offline' && browserName === 'chromium') {
+      await page.goto(`${base.origin}/login`);
+      await page.waitForFunction(() => Boolean(navigator.serviceWorker?.controller), null, { timeout: 20000 });
     }
+    await signIn(page, email, password);
     await page.goto(`${base.origin}/pos`);
     // The server-rendered search field appears before React has hydrated and
     // the open shift is applied. Wait for the real, interactive till (especially
     // in WebKit), not merely visible SSR markup.
     await page.locator('[data-pos-till-open="true"]').waitFor({ timeout: 45000 });
-    const search = page.getByLabel('Scan barcode or search products');
+    const search = page.locator('[data-pos-till-open="true"]').getByLabel('Scan barcode or search products').locator('visible=true');
     await search.click();
     await search.fill(product.name);
     await page.getByRole('button', { name: new RegExp(product.name) }).click();

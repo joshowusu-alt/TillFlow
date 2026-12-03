@@ -281,18 +281,22 @@ jobs:
           name: next-build
           path: .next
       - name: Install browser
-        run: |
-          if [ "$OFFLINE_CASH_BROWSER" = "webkit" ]; then
-            npx playwright install --with-deps chromium webkit
-          else
-            npx playwright install --with-deps chromium
-          fi
+        run: npx playwright install --with-deps ${{ matrix.browser }}
       - name: Start local app
         run: |
           set -euo pipefail
-          npm run start -- -p 6200 > .ci-cash-browser.log 2>&1 &
+          if [ "$OFFLINE_CASH_BROWSER" = "webkit" ]; then
+            tls_dir="$(mktemp -d)"
+            openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=127.0.0.1' -addext 'subjectAltName=IP:127.0.0.1' -keyout "$tls_dir/key.pem" -out "$tls_dir/cert.pem" >/dev/null 2>&1
+            export BASE_URL=https://127.0.0.1:6200
+            echo "BASE_URL=$BASE_URL" >> "$GITHUB_ENV"
+            npm run start -- -p 6201 -H 127.0.0.1 > .ci-cash-browser.log 2>&1 &
+            node scripts/lib/cash-browser-local-https.cjs "$tls_dir" >> .ci-cash-browser.log 2>&1 &
+          else
+            npm run start -- -p 6200 > .ci-cash-browser.log 2>&1 &
+          fi
           for i in {1..60}; do
-            if curl -fsS "$BASE_URL/login" >/dev/null; then exit 0; fi
+            if curl -kfsS "$BASE_URL/login" >/dev/null; then exit 0; fi
             sleep 1
           done
           cat .ci-cash-browser.log
