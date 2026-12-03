@@ -63,6 +63,22 @@ describe('Phase 2A mobile navigation', () => {
     expect(css).toContain("[data-network-status-floating='true']");
   });
 
+  it('does not hide owner Home profit and restores the cashier today-so-far line on phone POS', () => {
+    const homeView = read('components/owner-home/HomeOverviewView.tsx');
+    const homeData = read('components/owner-home/HomeOverviewData.ts');
+    const css = read('app/globals.css');
+    const pos = read('app/(protected)/pos/PosClient.tsx');
+    expect(homeView).toContain("Today's figures");
+    expect(homeView).toContain("figure.label");
+    expect(homeData).toContain('homeProfitFigure');
+    expect(css).not.toMatch(/home-brand-hero[^\{]*display:\s*none/);
+    expect(pos).toContain('PosTodaySalesLine');
+    expect(css).toContain('html[data-pos-checkout-open] [data-pos-today-sales]');
+    expect(css).toContain('html[data-keyboard-open] [data-pos-today-sales]');
+    expect(read('lib/pos/today-sales-line.ts')).toContain("role === 'CASHIER' || role === 'MANAGER'");
+    expect(read('lib/pos/today-sales-line.ts')).not.toMatch(/OWNER/);
+  });
+
   it('keeps desktop and tablet chrome classes unchanged at md/lg', () => {
     const topNav = read('components/TopNav.tsx');
     expect(topNav).toContain("isPosRoute ? 'hidden md:flex lg:hidden' : 'hidden'");

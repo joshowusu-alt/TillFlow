@@ -52,6 +52,8 @@ export type MarginSetResult = {
   grossProfitPence: number | null;
   grossProfitPercent: number | null;
   unsupportedReturn: boolean;
+  /** Missing costs counted as 0. Null only when an unsupported return blocks a figure. */
+  provisionalGrossProfitPence: number | null;
 };
 
 const UNSUPPORTED_RETURNS = new Set<MarginReturnKind>([
@@ -176,6 +178,7 @@ export function evaluateMarginLines(invoices: MarginInvoiceInput[]): {
 export function evaluateMarginSet(invoices: MarginInvoiceInput[]): MarginSetResult {
   let recognisedSalesPence = 0;
   let grossProfitPence = 0;
+  let provisionalGrossProfitPence = 0;
   let incompleteLineCount = 0;
   let unsupportedReturn = false;
   let sawRecognisedLine = false;
@@ -189,9 +192,13 @@ export function evaluateMarginSet(invoices: MarginInvoiceInput[]): MarginSetResu
     recognisedSalesPence += line.revenuePence;
     if (!line.ready || line.profitPence == null) {
       incompleteLineCount += 1;
+      if (line.incompleteReason !== 'UNSUPPORTED_RETURN') {
+        provisionalGrossProfitPence += line.revenuePence;
+      }
       continue;
     }
     grossProfitPence += line.profitPence;
+    provisionalGrossProfitPence += line.profitPence;
   }
   if (evaluated.state === 'INCOMPLETE_COSTS') unsupportedReturn = unsupportedReturn || evaluated.lines.some((line) => line.incompleteReason === 'UNSUPPORTED_RETURN');
 
@@ -205,6 +212,7 @@ export function evaluateMarginSet(invoices: MarginInvoiceInput[]): MarginSetResu
       grossProfitPence: null,
       grossProfitPercent: null,
       unsupportedReturn,
+      provisionalGrossProfitPence: unsupportedReturn ? null : provisionalGrossProfitPence,
     };
   }
 
@@ -219,5 +227,6 @@ export function evaluateMarginSet(invoices: MarginInvoiceInput[]): MarginSetResu
     grossProfitPence,
     grossProfitPercent,
     unsupportedReturn: false,
+    provisionalGrossProfitPence: grossProfitPence,
   };
 }

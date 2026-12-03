@@ -15,6 +15,7 @@ import { buildTodayWindows, shiftLocalDateKey } from '@/lib/reports/today/window
 import { loadToday } from '@/lib/reports/today/load';
 import { formatMoney } from '@/lib/format';
 import type { HomeFigure, HomeAttentionRow } from './HomeOverviewView';
+import { homeProfitFigure } from '@/lib/owner-home/home-profit-figure';
 
 // Presentation adapter: all amounts come from the existing report contracts.
 export async function loadHomeScope(shell: OwnerHomeCriticalShell, now: Date) {
@@ -80,10 +81,17 @@ export async function loadHomeFigures(shell: OwnerHomeCriticalShell, ctx: Contex
       const statement = await getIncomeStatementBreakdown(shell.businessId, scope.startInclusive, scope.endExclusive);
       const dates = new URLSearchParams({ from: ctx.today, to: ctx.today });
       const note = ctx.report.stores.length > 1 && branch.selected !== 'ALL' ? 'Whole business' : undefined;
-      if (statement.netProfit == null || statement.grossProfit == null || statement.cogs == null) {
-        return { label: 'Profit', value: null, incomplete: true, note, href: incomeStatementEntriesHref('grossProfit', ctx.today, ctx.today) + '&issues=1' };
-      }
-      return { label: 'Profit', value: money(statement.netProfit), note, href: '/reports/income-statement?' + dates };
+      return homeProfitFigure({
+        plan: shell.plan,
+        netProfit: statement.netProfit,
+        grossProfit: statement.grossProfit,
+        cogs: statement.cogs,
+        provisionalNetProfit: statement.provisionalNetProfit,
+        money,
+        wholeBusinessNote: note,
+        completeHref: '/reports/income-statement?' + dates,
+        incompleteHref: incomeStatementEntriesHref('grossProfit', ctx.today, ctx.today) + '&issues=1',
+      });
     })(),
   ]);
   return [

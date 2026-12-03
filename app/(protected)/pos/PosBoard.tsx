@@ -161,6 +161,7 @@ export default async function PosBoard({
           }}
           store={{ id: baseStore.id, name: baseStore.name }}
           cashierUserId={user.id}
+          userRole={user.role}
           welcomeFirstName={(user.name ?? '').trim().split(/\s+/)[0] || user.email.split('@')[0] || 'there'}
           products={productDtos}
           posCatalogueMode={catalogueMode}
