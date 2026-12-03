@@ -223,7 +223,7 @@ describe('TillFlow brand logo system', () => {
     expect(protectedLayout).not.toContain('pb-[calc(9rem+env(safe-area-inset-bottom,0px))]');
     expect(bottomTabBar).toContain('mobile-bottom-tab-bar');
     expect(bottomTabBar).toContain('userRole');
-    expect(bottomTabBar).toContain('getBottomTabsForRole');
+    expect(bottomTabBar).toContain('getRenderedBottomTabsForRole');
   });
 
   it('gives mobile drawer taps immediate internal route feedback without launch copy', () => {

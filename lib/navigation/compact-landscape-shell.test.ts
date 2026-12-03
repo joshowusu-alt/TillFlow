@@ -65,11 +65,12 @@ describe('Compact phone-landscape shell', () => {
     expect(layout).toContain('tabIndex={-1}');
   });
 
-  it('keeps exactly one menu entry: header on phones, More on non-POS tablets', () => {
+  it('keeps exactly one menu entry: More on phones, hamburger only on tablet POS', () => {
     const topNav = read('components/TopNav.tsx');
     const bottomNav = read('components/BottomTabBar.tsx');
-    expect(topNav).toContain("isPosRoute ? 'flex lg:hidden' : 'hidden max-sm:flex'");
-    expect(bottomNav).toContain("tab.opensMenu ? 'flex-1 max-sm:hidden' : 'flex-1'");
+    expect(topNav).toContain("isPosRoute ? 'hidden md:flex lg:hidden' : 'hidden'");
+    expect(bottomNav).toContain("tab.visibilityClassName ?? 'flex-1'");
+    expect(bottomNav).not.toContain('max-sm:hidden');
     expect(bottomNav).toContain('data-shell-more="true"');
   });
 

@@ -31,7 +31,12 @@ export type BottomTabDefinition = {
   href?: string;
   opensMenu?: boolean;
   match?: (pathname: string) => boolean;
+  /** Tailwind visibility so owner phone and tablet tab sets can differ without a flash. */
+  visibilityClassName?: string;
 };
+
+/** Phone is below Tailwind `md` (768px). Tablet keeps the previous owner tab set. */
+export type BottomTabViewport = 'phone' | 'tablet';
 
 /** Existing protected profile route for cashiers (`/account`). */
 export const CASHIER_MY_ACCOUNT_HREF = '/account';
@@ -330,6 +335,33 @@ export const MOBILE_TAB_NAV_HREFS_BY_ROLE: Record<AppRole, readonly string[]> = 
     : ['/pos', CASHIER_MY_SALES_ROUTE, '/shifts', '/help'],
 };
 
+const OWNER_PHONE_TAB_NAV_HREFS = ['/pos', '/sales', '/inventory'] as const;
+
+/** Destinations already on the visible bottom bar for this viewport. */
+export function getMobileTabNavHrefsForRole(
+  role: AppRole,
+  viewport: BottomTabViewport = 'tablet',
+): readonly string[] {
+  if (role === 'OWNER' && viewport === 'phone') return OWNER_PHONE_TAB_NAV_HREFS;
+  return MOBILE_TAB_NAV_HREFS_BY_ROLE[role];
+}
+
+/**
+ * Tabs to render in the bottom bar. Owner POS/Reports swap by CSS breakpoint
+ * so the first paint matches the viewport and tablet stays unchanged.
+ */
+export function getRenderedBottomTabsForRole(role: AppRole): BottomTabDefinition[] {
+  if (role !== 'OWNER') return getBottomTabsForRole(role);
+  return [
+    OWNER_HOME_TAB,
+    { ...OWNER_POS_TAB, visibilityClassName: 'flex-1 md:hidden' },
+    OWNER_SALES_TAB,
+    OWNER_INVENTORY_TAB,
+    { ...OWNER_REPORTS_TAB, visibilityClassName: 'hidden md:flex flex-1' },
+    OPEN_MENU_TAB,
+  ];
+}
+
 export function itemIsVisible(item: Pick<MobileNavLink, 'roles' | 'href' | 'requiresFeature'>, context: MobileNavContext) {
   if (!item.roles.includes(context.role)) return false;
   if (!context.features.multiStore && item.href === '/transfers') return false;
@@ -398,42 +430,59 @@ export function getAllMobileNavGateItems() {
   ];
 }
 
-export function getBottomTabsForRole(role: AppRole): BottomTabDefinition[] {
-  const openMenuTab: BottomTabDefinition = {
-    label: 'More',
-    icon: 'more',
-    opensMenu: true,
-    match: () => false,
-  };
+const OPEN_MENU_TAB: BottomTabDefinition = {
+  label: 'More',
+  icon: 'more',
+  opensMenu: true,
+  match: () => false,
+};
+
+const OWNER_HOME_TAB: BottomTabDefinition = {
+  label: 'Home',
+  icon: 'home',
+  href: '/home',
+  match: (pathname) => pathname === '/home' || pathname === '/onboarding' || pathname === '/',
+};
+
+const OWNER_POS_TAB: BottomTabDefinition = {
+  label: 'POS',
+  icon: 'pos',
+  href: '/pos',
+  match: (pathname) => pathname.startsWith('/pos'),
+};
+
+const OWNER_SALES_TAB: BottomTabDefinition = {
+  label: 'Sales',
+  icon: 'sales',
+  href: '/sales',
+  match: (pathname) => pathname === '/sales' || pathname.startsWith('/sales/'),
+};
+
+const OWNER_INVENTORY_TAB: BottomTabDefinition = {
+  label: 'Inventory',
+  icon: 'inventory',
+  href: '/inventory',
+  match: (pathname) => pathname === '/inventory' || pathname.startsWith('/inventory/'),
+};
+
+const OWNER_REPORTS_TAB: BottomTabDefinition = {
+  label: 'Reports',
+  icon: 'reports',
+  href: '/reports',
+  match: (pathname) => pathname === '/reports' || pathname.startsWith('/reports/'),
+};
+
+export function getBottomTabsForRole(
+  role: AppRole,
+  viewport: BottomTabViewport = 'tablet',
+): BottomTabDefinition[] {
+  const openMenuTab = OPEN_MENU_TAB;
 
   if (role === 'OWNER') {
-    return [
-      {
-        label: 'Home',
-        icon: 'home',
-        href: '/home',
-        match: (pathname) => pathname === '/home' || pathname === '/onboarding' || pathname === '/',
-      },
-      {
-        label: 'Sales',
-        icon: 'sales',
-        href: '/sales',
-        match: (pathname) => pathname === '/sales' || pathname.startsWith('/sales/'),
-      },
-      {
-        label: 'Inventory',
-        icon: 'inventory',
-        href: '/inventory',
-        match: (pathname) => pathname === '/inventory' || pathname.startsWith('/inventory/'),
-      },
-      {
-        label: 'Reports',
-        icon: 'reports',
-        href: '/reports',
-        match: (pathname) => pathname === '/reports' || pathname.startsWith('/reports/'),
-      },
-      openMenuTab,
-    ];
+    if (viewport === 'phone') {
+      return [OWNER_HOME_TAB, OWNER_POS_TAB, OWNER_SALES_TAB, OWNER_INVENTORY_TAB, openMenuTab];
+    }
+    return [OWNER_HOME_TAB, OWNER_SALES_TAB, OWNER_INVENTORY_TAB, OWNER_REPORTS_TAB, openMenuTab];
   }
 
   if (role === 'MANAGER') {

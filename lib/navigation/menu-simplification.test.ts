@@ -8,7 +8,9 @@ import {
   getBottomTabsForRole,
   getCashierMenu,
   getManagerMenu,
+  getMobileTabNavHrefsForRole,
   getOwnerLauncherMenu,
+  getRenderedBottomTabsForRole,
   MANAGER_MENU_SECTIONS,
   MOBILE_TAB_NAV_HREFS_BY_ROLE,
   OWNER_BROWSE_AREAS,
@@ -115,11 +117,21 @@ describe('T4 role-based business launcher menu', () => {
     );
   });
 
-  it('uses owner bottom nav without POS', () => {
-    const tabs = getBottomTabsForRole('OWNER');
-    expect(tabs.map((tab) => tab.label)).toEqual(['Home', 'Sales', 'Inventory', 'Reports', 'More']);
-    expect(tabs.some((tab) => tab.href === '/pos')).toBe(false);
-    expect(tabs.some((tab) => tab.label === 'Open POS')).toBe(false);
+  it('uses owner bottom nav without POS on tablet, and with POS on phones', () => {
+    const tablet = getBottomTabsForRole('OWNER');
+    expect(tablet.map((tab) => tab.label)).toEqual(['Home', 'Sales', 'Inventory', 'Reports', 'More']);
+    expect(tablet.some((tab) => tab.href === '/pos')).toBe(false);
+    expect(tablet.some((tab) => tab.label === 'Open POS')).toBe(false);
+
+    const phone = getBottomTabsForRole('OWNER', 'phone');
+    expect(phone.map((tab) => tab.label)).toEqual(['Home', 'POS', 'Sales', 'Inventory', 'More']);
+    expect(phone.some((tab) => tab.href === '/pos')).toBe(true);
+    expect(phone.some((tab) => tab.href === '/reports')).toBe(false);
+
+    const rendered = getRenderedBottomTabsForRole('OWNER');
+    expect(rendered.map((tab) => tab.label)).toEqual(['Home', 'POS', 'Sales', 'Inventory', 'Reports', 'More']);
+    expect(rendered.find((tab) => tab.label === 'POS')?.visibilityClassName).toContain('md:hidden');
+    expect(rendered.find((tab) => tab.label === 'Reports')?.visibilityClassName).toContain('hidden md:flex');
   });
 
   it('uses manager bottom nav for operational oversight', () => {
@@ -207,13 +219,15 @@ describe('T4 role-based business launcher menu', () => {
 
   it('hides bottom-tab duplicates from the mobile drawer per role', () => {
     expect(MOBILE_TAB_NAV_HREFS_BY_ROLE.OWNER).toEqual(['/sales', '/inventory', '/reports']);
+    expect(getMobileTabNavHrefsForRole('OWNER', 'phone')).toEqual(['/pos', '/sales', '/inventory']);
+    expect(getMobileTabNavHrefsForRole('OWNER', 'tablet')).toEqual(['/sales', '/inventory', '/reports']);
     expect(MOBILE_TAB_NAV_HREFS_BY_ROLE.MANAGER).toEqual(['/pos', '/sales', '/inventory', '/purchases']);
     expect(MOBILE_TAB_NAV_HREFS_BY_ROLE.CASHIER).toEqual(
       CASHIER_HAS_MY_ACCOUNT_ROUTE
         ? ['/pos', CASHIER_MY_SALES_ROUTE, '/shifts', CASHIER_MY_ACCOUNT_HREF]
         : ['/pos', CASHIER_MY_SALES_ROUTE, '/shifts', '/help'],
     );
-    expect(mobileMenu).toContain('MOBILE_TAB_NAV_HREFS_BY_ROLE');
+    expect(mobileMenu).toContain('getMobileTabNavHrefsForRole');
     expect(mobileMenu).toContain('getCashierMenu(menuContext)');
     expect(bottomTabBar).toContain("'/pos'");
   });
@@ -230,7 +244,7 @@ describe('T4 role-based business launcher menu', () => {
   });
 
   it('uses role-aware bottom tabs from the mobile menu config', () => {
-    expect(bottomTabBar).toContain('getBottomTabsForRole');
+    expect(bottomTabBar).toContain('getRenderedBottomTabsForRole');
     expect(bottomTabBar).not.toContain('homeHrefForRole');
   });
 

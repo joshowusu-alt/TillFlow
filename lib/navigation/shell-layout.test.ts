@@ -33,8 +33,11 @@ describe('Shell layout contract', () => {
     expect(shellShowsHeaderSignOut('phone-keyboard')).toBe(false);
     expect(shellUsesBottomTabs('phone-portrait', false)).toBe(true);
     expect(shellUsesBottomTabs('desktop', false)).toBe(false);
+    expect(shellUsesBottomTabs('phone-portrait', true, 390)).toBe(true);
+    expect(shellUsesBottomTabs('tablet', true, 768)).toBe(false);
     expect(shellShowsHeaderHamburger('phone-portrait', false)).toBe(false);
-    expect(shellShowsHeaderHamburger('phone-portrait', true)).toBe(true);
+    expect(shellShowsHeaderHamburger('phone-portrait', true, 390)).toBe(false);
+    expect(shellShowsHeaderHamburger('tablet', true, 768)).toBe(true);
     expect(shellShowsHeaderHamburger('desktop', false)).toBe(false);
     expect(shellShowsHeaderHamburger('desktop', true)).toBe(false);
   });

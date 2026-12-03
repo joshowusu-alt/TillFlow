@@ -43,6 +43,11 @@ export default function PosMobileCartCheckoutSheet({
   const online = useNetworkStatus();
   const [pendingCount, setPendingCount] = useState(0);
   useEffect(() => {
+    const root = document.documentElement;
+    if (open) root.setAttribute('data-pos-checkout-open', 'true');
+    return () => root.removeAttribute('data-pos-checkout-open');
+  }, [open]);
+  useEffect(() => {
     setPendingCount(0);
     if (!open || online) return;
     let active = true;

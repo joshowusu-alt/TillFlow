@@ -276,7 +276,8 @@ textarea {
   .mobile-billing-notice p { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .mobile-billing-notice a { flex-shrink: 0; }
   html[data-keyboard-open] .app-main-shell { padding-bottom: calc(var(--keyboard-safe-bottom) + 4rem); }
-  html[data-keyboard-open] .mobile-bottom-tab-bar, html[data-text-entry-active] .mobile-bottom-tab-bar { display: none; }
+  html[data-keyboard-open] .mobile-bottom-tab-bar { display: none; }
+  html[data-text-entry-active]:not([data-route-pos]) .mobile-bottom-tab-bar { display: none; }
   [data-mobile-inventory] [aria-label="Branch stock filters"] { margin-block: 0; }
   [data-mobile-inventory]:has(input[type="search"]:focus) [aria-label="Branch stock filters"] { display: none; }
   [data-mobile-inventory]:has(input[type="search"]:focus) [data-inventory-actions] { display: none; }
@@ -334,6 +335,22 @@ textarea {
 
 .app-main-shell[data-route-shell='pos'] {
   padding-bottom: calc(var(--pos-mobile-bottom-clearance) + 1rem);
+}
+
+@media (max-width: 767px) {
+  html[data-route-pos] .app-main-shell[data-route-shell='pos'],
+  html[data-route-pos] .app-main-shell {
+    padding-bottom: calc(var(--mobile-bottom-nav-height) + var(--pos-mobile-bottom-clearance) + 1rem);
+  }
+  /* Sit the phone cart / till bars on top of the permanent tabs. !important
+     beats the generic .keyboard-safe-fixed-bottom bottom rule. */
+  html:not([data-keyboard-open]):not([data-pos-checkout-open]) [data-pos-mobile-cart-bar="true"],
+  html:not([data-keyboard-open]):not([data-pos-checkout-open]) [data-pos-empty-phone-bar] {
+    bottom: var(--mobile-bottom-nav-height) !important;
+  }
+  html[data-pos-checkout-open] .app-main-shell {
+    padding-bottom: calc(var(--pos-mobile-bottom-clearance) + 1rem);
+  }
 }
 
 .app-shell-header-pos .metric-chip,
@@ -610,6 +627,43 @@ html[data-text-entry-active] .hide-when-keyboard-open {
   html:has(input:focus, textarea:focus, select:focus) .hide-when-keyboard-open {
     display: none !important;
   }
+  /* Non-POS only: input focus stands in for a soft keyboard. POS autofocus
+     must not hide the permanent tabs. */
+  html:not([data-route-pos]):has(input:focus, textarea:focus, select:focus) .mobile-bottom-tab-bar,
+  html[data-text-entry-active]:not([data-route-pos]) .mobile-bottom-tab-bar {
+    display: none !important;
+  }
+}
+
+html[data-keyboard-open] .mobile-bottom-tab-bar,
+html[data-pos-checkout-open] .mobile-bottom-tab-bar {
+  display: none !important;
+}
+
+/* Tablet and desktop POS keep the previous layout: no bottom tab bar. */
+@media (min-width: 768px) {
+  .mobile-bottom-tab-bar[data-pos-tabs='true'] {
+    display: none !important;
+  }
+}
+
+@media (max-width: 767px) {
+  [data-network-status-floating='true'] {
+    display: none !important;
+  }
+}
+
+.status-badge-pending {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  border: 1px solid rgb(253 230 138);
+  background: rgb(255 251 235);
+  color: rgb(146 64 14);
+  padding: 0.15rem 0.5rem;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
 }
 
 /* Restore header Sign out only for a real visual-viewport keyboard, not for

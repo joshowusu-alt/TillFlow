@@ -155,7 +155,7 @@ async function runCase(db, browser, browserName, mode) {
     }
 
     await complete.click();
-    await page.getByText(/Saved offline/).waitFor({ timeout: 15000 });
+    await page.getByText(/Saved offline —/).waitFor({ timeout: 15000 });
     const queued = await pendingQueue(page, business.id);
     mkdirSync('tmp/offline-cash-evidence', { recursive: true });
     await page.screenshot({ path: `tmp/offline-cash-evidence/${browserName}-${mode}-390.png`, animations: 'disabled' });

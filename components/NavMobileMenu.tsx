@@ -9,7 +9,7 @@ import {
   getCashierMenu,
   getManagerMenu,
   getOwnerLauncherMenu,
-  MOBILE_TAB_NAV_HREFS_BY_ROLE,
+  getMobileTabNavHrefsForRole,
   type MobileBrowseArea,
   type MobileNavContext,
   type MobileNavLink,
@@ -20,6 +20,7 @@ import NavIcon from './navigation/NavIcon';
 import { useBodyScrollLock } from '@/hooks/useBodyScrollLock';
 import { useFocusTrap } from '@/hooks/useFocusTrap';
 import type { TopNavUser } from './TopNav';
+import { useMatchMedia } from '@/hooks/useMatchMedia';
 
 interface NavMobileMenuProps {
   mobileOpen: boolean;
@@ -98,7 +99,8 @@ export default function NavMobileMenu({
     [features, momoEnabled, user.role],
   );
 
-  const hiddenTabHrefs = MOBILE_TAB_NAV_HREFS_BY_ROLE[user.role];
+  const isPhone = useMatchMedia('(max-width: 767px)');
+  const hiddenTabHrefs = getMobileTabNavHrefsForRole(user.role, isPhone ? 'phone' : 'tablet');
 
   const ownerMenu = useMemo(
     () => (user.role === 'OWNER' ? getOwnerLauncherMenu(menuContext, hiddenTabHrefs) : null),
