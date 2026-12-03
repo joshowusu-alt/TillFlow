@@ -76,8 +76,10 @@ async function runCase(db, browser, browserName, mode) {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, serviceWorkers: mode === 'offline' && browserName === 'chromium' ? 'allow' : 'block' });
   let held, released, committedInvoiceId;
   let allowSync = false;
+  let page;
   try {
-    const page = await context.newPage();
+    page = await context.newPage();
+    page.on('pageerror', error => console.error(`Fixture ${browserName} page error: ${error.message}`));
     page.setDefaultTimeout(25000);
     if (browserName === 'webkit') {
       // Fixture setup only: headless Linux WebKit did not complete the login
@@ -105,7 +107,12 @@ async function runCase(db, browser, browserName, mode) {
       await page.waitForURL(url => !url.pathname.startsWith('/login'));
     }
     await page.goto(`${base.origin}/pos`);
+    // The server-rendered search field appears before React has hydrated and
+    // the open shift is applied. Wait for the real, interactive till (especially
+    // in WebKit), not merely visible SSR markup.
+    await page.locator('[data-pos-till-open="true"]').waitFor({ timeout: 45000 });
     const search = page.getByLabel('Scan barcode or search products');
+    await search.click();
     await search.fill(product.name);
     await page.getByRole('button', { name: new RegExp(product.name) }).click();
     await page.getByRole('button', { name: /View cart/i }).click();
@@ -182,6 +189,13 @@ async function runCase(db, browser, browserName, mode) {
     const after = await db.shift.findUniqueOrThrow({ where: { id: shift.id } });
     assert.equal(after.expectedCashPence, shift.openingCashPence + payments[0].amountPence);
     console.log(`PASS ${browserName} ${mode}: one invoice/payment/journal; received 6000, change 1200, shift +4800`);
+  } catch (error) {
+    if (page && new URL(page.url()).pathname === '/pos') {
+      mkdirSync('tmp/offline-cash-evidence', { recursive: true });
+      await page.screenshot({ path: `tmp/offline-cash-evidence/${browserName}-${mode}-failure.png`, animations: 'disabled' }).catch(() => {});
+      console.error(`Fixture till state: ${JSON.stringify(await page.evaluate(() => ({ tillOpen: document.querySelector('[data-pos-till-open]')?.getAttribute('data-pos-till-open'), searchResults: document.querySelector('#pos-product-results')?.textContent?.slice(0, 400), online: navigator.onLine })).catch(() => ({})))}`);
+    }
+    throw error;
   } finally {
     released?.();
     await context.close();
