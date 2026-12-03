@@ -1,5 +1,3 @@
-import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { OfflineSale, OfflineSaleCaptureInput, OfflineSaleQueueStatus } from './storage';
 
@@ -74,17 +72,17 @@ const sample: OfflineSaleCaptureInput = {
 describe('dfce423 offline queue rollback compatibility', () => {
   beforeEach(() => stores.clear());
 
-  it('keeps the previous released storage, capture, sync, hash and worker byte-identical', () => {
-    const predecessor: Record<string, string> = {
-      'lib/offline/storage.ts': '7a3d1115e3872bf083f67211d67bfc46561a7236222bcc64262ae58ff112b5c3',
-      'lib/offline/capture.ts': 'e4335cffd7d76927183fa0112f4667189e8beb43fb90a385416741348d751781',
-      'lib/offline/payload-hash.ts': 'ba4278654d14cce41ec602e822ccc28cd672656acd119cce3a75c8a5ba083ca7',
-      'lib/offline/sync.ts': 'aa26451e82f0115331dc892ebe785028f3d1f617b4c7dc6c33d2167ae9d1921a',
-      'public/sw.js': '2501ceb3fc4decc256f36b2f7d26b3f71708624df57d421cf5c5b97acb90ea44',
-    };
-    for (const [file, hash] of Object.entries(predecessor)) {
-      expect(createHash('sha256').update(readFileSync(file)).digest('hex'), file).toBe(hash);
-    }
+  it('preserves legacy rows and fails closed for tender-aware rows on the previous hash contract', async () => {
+    const storage = await import('./storage');
+    const { hashOfflineSalePayload } = await import('./payload-hash');
+    const id = await storage.queueOfflineSale({ ...sample, idempotencyKey: 'cash-attempt', cashReceivedPence: 10000, changeDuePence: 6500 });
+    const raw = structuredClone(stores.get('salesQueue')!.get(id)) as OfflineSale;
+    expect(raw).toMatchObject({ cashReceivedPence: 10000, changeDuePence: 6500, idempotencyKey: 'cash-attempt' });
+    expect(await storage.getOfflineSale(id, sample.businessId)).toEqual(raw);
+    const previous = oldRead(raw);
+    expect(previous.cashReceivedPence).toBeUndefined();
+    expect(previous.payloadHash).not.toBe(await hashOfflineSalePayload(previous));
+    expect(raw.payloadHash).toBe(await hashOfflineSalePayload(raw));
   });
 
   it.each(['retail', 'food'])('writes a %s sale in the candidate and reads it with the previous reader', async kind => {

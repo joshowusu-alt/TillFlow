@@ -253,6 +253,68 @@ jobs:
             .ci-server.log
           if-no-files-found: ignore
 
+  cash-offline-browser:
+    name: cash-offline-browser (${{ matrix.browser }})
+    needs: [build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, webkit]
+    env:
+      DATABASE_URL: file:./ci-pos-safety.db
+      BASE_URL: http://localhost:6200
+      OFFLINE_CASH_BROWSER: ${{ matrix.browser }}
+      VERCEL_ENV: preview
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Prepare disposable job-local SQLite
+        run: npm run db:prepare:ci
+      - uses: actions/download-artifact@v4
+        with:
+          name: next-build
+          path: .next
+      - name: Install browser
+        run: |
+          if [ "$OFFLINE_CASH_BROWSER" = "webkit" ]; then
+            npx playwright install --with-deps chromium webkit
+          else
+            npx playwright install --with-deps chromium
+          fi
+      - name: Start local app
+        run: |
+          set -euo pipefail
+          if [ "$OFFLINE_CASH_BROWSER" = "webkit" ]; then
+            tls_dir="$(mktemp -d)"
+            openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=127.0.0.1' -addext 'subjectAltName=IP:127.0.0.1' -keyout "$tls_dir/key.pem" -out "$tls_dir/cert.pem" >/dev/null 2>&1
+            export BASE_URL=https://127.0.0.1:6200
+            echo "BASE_URL=$BASE_URL" >> "$GITHUB_ENV"
+            npm run start -- -p 6201 -H 127.0.0.1 > .ci-cash-browser.log 2>&1 &
+            node scripts/lib/cash-browser-local-https.cjs "$tls_dir" >> .ci-cash-browser.log 2>&1 &
+          else
+            npm run start -- -p 6200 > .ci-cash-browser.log 2>&1 &
+          fi
+          for i in {1..60}; do
+            if curl -kfsS "$BASE_URL/login" >/dev/null; then exit 0; fi
+            sleep 1
+          done
+          cat .ci-cash-browser.log
+          exit 1
+      - name: Real cash offline, stalled checkout and committed-response-loss browser regression
+        run: node scripts/offline-cash-checkout-browser.cjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: offline-cash-evidence-${{ matrix.browser }}
+          path: tmp/offline-cash-evidence/*.png
+          if-no-files-found: ignore
+
   purchases-visual-evidence:
     name: purchases-visual-evidence
     if: github.event_name == 'pull_request' && github.head_ref == 'remediation/purchases-simple-owner'

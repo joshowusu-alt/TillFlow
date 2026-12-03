@@ -937,6 +937,12 @@ async function createSaleImpl(input: CreateSaleInput) {
     0,
     Math.round(input.changeDuePence ?? Math.max(cashReceivedPence - cashPence, 0)),
   );
+  // A durable offline cash capture records what physically changed hands.
+  // Do not silently clamp its applied amount if authoritative pricing changed.
+  if (capturedShiftId && input.cashReceivedPence != null && input.changeDuePence != null &&
+      cashReceivedPence - changeDuePence !== cashPence) {
+    throw new UserError('Captured cash tender no longer matches the sale total.');
+  }
 
   for (const payment of payments) {
     if (payment.method !== 'MOBILE_MONEY') payment.status = 'CONFIRMED';

@@ -61,6 +61,18 @@ describe('offline transient retry', () => {
     await vi.advanceTimersByTimeAsync(1000);
     expect(start).not.toHaveBeenCalled();
   });
+  it('starts sync for a newly queued sale even if navigator still reports online', async () => {
+    mocks.pending.mockResolvedValue([]);
+    const start = vi.fn();
+    const cleanup = setupAutoSync(start, vi.fn(), vi.fn());
+    try {
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(start).toHaveBeenCalledTimes(1);
+      window.dispatchEvent(new Event('pos:offline-sale-queued'));
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(start).toHaveBeenCalledTimes(2);
+    } finally { cleanup(); }
+  });
 });
 
 describe('service worker background retry', () => {
@@ -98,6 +110,21 @@ describe('service worker background retry', () => {
   });
   it('resolves a successful background sync', async () => {
     await expect(run(async () => ({ status: 200, ok: true }))).resolves.toBeUndefined();
+  });
+});
+
+describe('service worker offline static retention', () => {
+  it('does not evict versioned chunks or the precached offline shell', async () => {
+    const source = readFileSync('public/sw.js', 'utf8');
+    const trimSource = source.slice(source.indexOf('async function trimCache('), source.indexOf('// Install event'));
+    const staticAsset = { url: 'https://example.invalid/_next/static/chunks/till.js' };
+    const shell = { url: 'https://example.invalid/offline' };
+    const runtimeAssets = Array.from({ length: 101 }, (_, i) => ({ url: `https://example.invalid/api/cache?${i}` }));
+    const remove = vi.fn();
+    const run = new Function('caches', 'PRECACHE_ASSETS', `${trimSource}; return trimCache('test', 100);`);
+    await run({ open: async () => ({ keys: async () => [staticAsset, shell, ...runtimeAssets], delete: remove }) }, ['/offline']);
+    expect(remove).toHaveBeenCalledTimes(1);
+    expect(remove).toHaveBeenCalledWith(runtimeAssets[0]);
   });
 });
 

@@ -186,7 +186,7 @@ export default function OfflineSalesPage() {
   /* ---- Open amend ---- */
   const startAmend = async (saleId: string) => {
     const sale = await getOfflineSale(saleId, getClientActiveBusinessId() ?? undefined);
-    if (!sale || sale.synced) return;
+    if (!sale || sale.synced || sale.cashReceivedPence !== undefined) return;
     setAmending({ sale, removedIndices: new Set(), newLines: [] });
     setSearchQuery('');
   };
@@ -259,7 +259,7 @@ export default function OfflineSalesPage() {
 
   /* ---- Save amended sale back to IndexedDB ---- */
   const saveAmend = async () => {
-    if (!amending) return;
+    if (!amending || amending.sale.cashReceivedPence !== undefined) return;
     setSaving(true);
     try {
       const kept = amending.sale.lines.filter(
@@ -777,12 +777,14 @@ export default function OfflineSalesPage() {
                     )}
                   </div>
                 </div>
-                <button
+                {sale.cashReceivedPence !== undefined ? (
+                  <span className="max-w-28 text-xs text-black/60">Retry sync before amending</span>
+                ) : <button
                   onClick={() => startAmend(sale.id)}
                   className="btn-ghost text-xs flex-none"
                 >
                   Amend
-                </button>
+                </button>}
               </div>
             );
           })}

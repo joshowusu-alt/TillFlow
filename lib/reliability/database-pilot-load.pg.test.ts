@@ -8,7 +8,8 @@ import { purchaseDocumentFixture } from '@/lib/test/purchase-document-fixture';
 import { isExactStandardUnitName, selectUnitsForBusiness, SHARED_PIECE_UNIT_ID, standardUnitNameLookupValues } from '@/lib/units/selectable-units';
 
 vi.mock('next/cache', () => ({ unstable_cache: (fn: unknown) => fn }));
-vi.mock('next/headers', () => ({ headers: () => new Headers() }));
+const { selectedStore } = vi.hoisted(() => ({ selectedStore: { id: '' } }));
+vi.mock('next/headers', () => ({ headers: () => new Headers(), cookies: () => ({ get: () => ({ value: selectedStore.id }) }) }));
 vi.mock('@/lib/action-utils', () => ({ UserError: class UserError extends Error {} }));
 vi.mock('@/lib/services/risk-monitor', () => ({
   detectVoidFrequencyRisk: vi.fn().mockResolvedValue(undefined),
@@ -284,5 +285,57 @@ describePg('database pilot: six concurrent cashiers, three businesses, five pool
     expect(await prisma.salesInvoice.count({ where: { businessId: actor.businessId } })).toBe(invoiceCount + 1);
     expect(await prisma.salesPayment.count({ where: { salesInvoiceId: sale.id } })).toBe(1);
     expect((await prisma.shift.findUniqueOrThrow({ where: { id: actor.shiftId } })).expectedCashPence).toBe(beforeCash + 5000);
+  }, 30000);
+
+  it.each([false, true])('replays captured GH₵48 cash exactly once (online already committed=%s)', async alreadyCommitted => {
+    const actor = actors[0];
+    selectedStore.id = actor.storeId;
+    await prisma.business.update({ where: { id: actor.businessId }, data: {
+      plan: 'PRO', selectedPlan: 'PRO', planStatus: 'ACTIVE', subscriptionStatus: 'PAID_ACTIVE',
+      firstPaymentAt: new Date(), currentPeriodEndsAt: new Date(Date.now() + 86400000),
+    } });
+    const product = await prisma.product.create({ data: {
+      businessId: actor.businessId, name: 'Fictional cash replay', sellingPriceBasePence: 4800, defaultCostBasePence: 1000,
+      productUnits: { create: { unitId: actor.unitId, conversionToBase: 1, isBaseUnit: true } },
+    } });
+    await prisma.inventoryBalance.create({ data: { storeId: actor.storeId, productId: product.id, qtyOnHandBase: 10, avgCostBasePence: 1000, knownValuePence: 10000, unvaluedQtyBase: 0 } });
+    const { processOfflineSale } = await import('@/app/api/offline/process-offline-sale');
+    const { hashOfflineSalePayload } = await import('@/lib/offline/payload-hash');
+    const before = await prisma.shift.findUniqueOrThrow({ where: { id: actor.shiftId } });
+    const beforeInvoices = await prisma.salesInvoice.count({ where: { businessId: actor.businessId } });
+    const attempt = `cash-timeout-${actor.shiftId}-${alreadyCommitted}`;
+    const payload = {
+      id: `queue-${attempt}`, businessId: actor.businessId, storeId: actor.storeId, tillId: actor.tillId,
+      shiftId: actor.shiftId, cashierUserId: actor.userId, customerId: null, paymentStatus: 'PAID' as const,
+      lines: [{ productId: product.id, unitId: actor.unitId, qtyInUnit: 1, qtyBase: 1,
+        unitPricePence: 4800, lineSubtotalPence: 4800, discountType: 'NONE', discountValue: '' }],
+      payments: [{ method: 'CASH' as const, amountPence: 4800 }], cashReceivedPence: 6000,
+      changeDuePence: 1200, orderDiscountType: 'NONE', orderDiscountValue: '',
+      createdAt: new Date().toISOString(), idempotencyKey: attempt,
+    };
+    const user = { id: actor.userId, businessId: actor.businessId };
+    let original: string | undefined;
+    if (alreadyCommitted) {
+      original = (await sales.createSale({
+        businessId: actor.businessId, storeId: actor.storeId, tillId: actor.tillId, cashierUserId: actor.userId,
+        externalRef: `POS_ONLINE:${attempt}`, paymentStatus: 'PAID', lines: [{ productId: product.id, unitId: actor.unitId, qtyInUnit: 1 }],
+        payments: payload.payments, cashReceivedPence: 6000, changeDuePence: 1200,
+      })).id;
+    }
+    const signed = { ...payload, payloadHash: await hashOfflineSalePayload(payload) };
+    const result = await processOfflineSale(signed, user);
+    expect(result.success).toBe(true);
+    expect(result.status).toBe(alreadyCommitted ? 'already_synced' : 'synced');
+    if (original) expect(result.invoiceId).toBe(original);
+    const replay = await processOfflineSale(signed, user);
+    expect(replay).toMatchObject({ success: true, status: 'already_synced', invoiceId: result.invoiceId });
+    const invoice = await prisma.salesInvoice.findUniqueOrThrow({ where: { id: result.invoiceId } });
+    expect(invoice).toMatchObject({ cashReceivedPence: 6000, changeDuePence: 1200, externalRef: `OFFLINE_SYNC:${attempt}` });
+    expect(await prisma.salesInvoice.count({ where: { businessId: actor.businessId } })).toBe(beforeInvoices + 1);
+    const payments = await prisma.salesPayment.findMany({ where: { salesInvoiceId: invoice.id } });
+    expect(payments).toHaveLength(1);
+    expect(payments[0]).toMatchObject({ method: 'CASH', amountPence: 4800 });
+    expect(await prisma.journalEntry.count({ where: { businessId: actor.businessId, referenceType: 'SALES_INVOICE', referenceId: invoice.id } })).toBe(1);
+    expect((await prisma.shift.findUniqueOrThrow({ where: { id: actor.shiftId } })).expectedCashPence).toBe(before.expectedCashPence + payments[0].amountPence);
   }, 30000);
 });

@@ -36,6 +36,10 @@ vi.mock('@/app/actions/mobile-money', () => ({
 vi.mock('@/lib/offline', () => ({ queueOfflineSale: vi.fn(), getPendingSales: vi.fn() }));
 
 const mockedCompleteSaleAction = vi.mocked(completeSaleAction);
+beforeEach(() => {
+  window.sessionStorage.clear();
+  vi.mocked(getPendingSales).mockReset().mockResolvedValue([]);
+});
 
 vi.mock('./components/SummarySidebar', () => ({
   default: (props: { onCompleteSale?: () => void }) => {
@@ -90,6 +94,8 @@ const baseProps = {
   store: { id: 'store-1', name: 'Main Store' },
   tills: [{ id: 'till-1', name: 'Front Till' }],
   openShiftTillIds: ['till-1'],
+  openShifts: [{ tillId: 'till-1', shiftId: 'shift-1' }],
+  cashierUserId: 'cashier-1',
   products: [product],
   customers: [{ id: 'cust-1', name: 'Walk In Customer' }],
   units: [{ id: 'bottle', name: 'Bottle' }],
@@ -458,7 +464,7 @@ describe('PosClient desktop layout', () => {
     expect(screen.queryByPlaceholderText(/transaction ref/i)).not.toBeInTheDocument();
   });
 
-  it('submits Cash and MoMo amounts and queues the same applied amounts when offline', async () => {
+  it('submits Cash and MoMo amounts but keeps the cart if transport fails', async () => {
     render(<PosClient {...baseProps} />);
     await addCocaColaToCart();
     fireEvent.click(screen.getByRole('button', { name: 'MoMo' }));
@@ -467,14 +473,12 @@ describe('PosClient desktop layout', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Cash' }));
     await waitFor(() => expect(screen.getByTestId('pos-complete-checkout')).not.toBeDisabled());
     mockedCompleteSaleAction.mockRejectedValueOnce(new TypeError('Failed to fetch'));
-    vi.mocked(queueOfflineSale).mockResolvedValueOnce('queued-multi');
     fireEvent.click(screen.getByTestId('pos-complete-checkout'));
     await waitFor(() => expect(mockedCompleteSaleAction).toHaveBeenCalledWith(expect.objectContaining({
       cashPaid: 150, momoPaid: 100, cardPaid: 0, transferPaid: 0,
     })));
-    await waitFor(() => expect(queueOfflineSale).toHaveBeenCalledWith(expect.objectContaining({
-      payments: [{ method: 'CASH', amountPence: 150 }, { method: 'MOBILE_MONEY', amountPence: 100 }],
-    })));
+    await screen.findByText('Reconnect to finish this sale.');
+    expect(queueOfflineSale).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -1155,7 +1159,7 @@ describe('PosClient P0 transaction safety', () => {
   });
 
   it('keeps cart state and the same idempotency key after an uncertain submission', async () => {
-    mockedCompleteSaleAction.mockRejectedValueOnce(new Error('network reset after accept'));
+    mockedCompleteSaleAction.mockRejectedValueOnce(new Error('Unknown server outcome'));
 
     render(<PosClient {...baseProps} />);
     await waitFor(() => expect(screen.getByText('Cart is empty')).toBeInTheDocument());
@@ -1225,6 +1229,67 @@ describe('PosClient P0 transaction safety', () => {
     fireEvent.click(complete!);
     await waitFor(() => expect(mockedCompleteSaleAction).toHaveBeenCalledTimes(1));
     expect(mockedCompleteSaleAction.mock.calls[0][0].externalRef).toBe('POS_ONLINE:restored-attempt-id');
+  });
+
+  it.each(['timeout', 'Load failed'])('queues a cash checkout with the original identity after %s', async (failure) => {
+    const cashProduct = { ...product, sellingPriceBasePence: 4800, units: [{ ...product.units[0], sellingPricePence: 4800 }] };
+    vi.mocked(queueOfflineSale).mockResolvedValueOnce('cash-offline');
+    if (failure === 'timeout') mockedCompleteSaleAction.mockImplementationOnce(() => new Promise(() => {}));
+    else mockedCompleteSaleAction.mockRejectedValueOnce(new TypeError(failure));
+    render(<PosClient {...baseProps} products={[cashProduct]} />);
+    await addCocaColaOnPhone();
+    fireEvent.click(screen.getByRole('button', { name: /View cart/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Payment' }));
+    fireEvent.change(screen.getByLabelText(/cash tendered/i), { target: { value: '60' } });
+    const complete = screen.getByTestId('pos-complete-sheet');
+    await waitFor(() => expect(complete).toBeEnabled());
+    if (failure === 'timeout') vi.useFakeTimers();
+    try {
+      fireEvent.click(complete);
+      if (failure === 'timeout') await act(async () => { await vi.advanceTimersByTimeAsync(8000); });
+    } finally { vi.useRealTimers(); }
+    await waitFor(() => expect(queueOfflineSale).toHaveBeenCalledTimes(1));
+    const externalRef = mockedCompleteSaleAction.mock.calls[0][0].externalRef;
+    expect(queueOfflineSale).toHaveBeenCalledWith(expect.objectContaining({
+      idempotencyKey: externalRef?.replace('POS_ONLINE:', ''),
+      cashReceivedPence: 6000, changeDuePence: 1200,
+      payments: [{ method: 'CASH', amountPence: 4800 }],
+    }));
+    expect(await screen.findByText(/Saved offline/)).toBeVisible();
+  });
+
+  it('keeps the cart and shows a precise error when IndexedDB queue write fails', async () => {
+    mockedCompleteSaleAction.mockRejectedValueOnce(new TypeError('Load failed'));
+    vi.mocked(queueOfflineSale).mockRejectedValueOnce(new Error('quota'));
+    render(<PosClient {...baseProps} />);
+    await addCocaColaOnPhone();
+    fireEvent.click(screen.getByRole('button', { name: /View cart/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Payment' }));
+    const complete = screen.getByTestId('pos-complete-sheet');
+    await waitFor(() => expect(complete).toBeEnabled());
+    fireEvent.click(complete);
+    expect(await screen.findByText('Not saved. Keep this cart and try again.')).toBeVisible();
+    expect(screen.getByRole('dialog', { name: /Cart & checkout/i })).toBeVisible();
+    expect(screen.queryByText(/Saved offline/)).not.toBeInTheDocument();
+  });
+
+  it.each(['UNPAID', 'PART_PAID'])('refuses %s checkout while offline', async (status) => {
+    render(<PosClient {...baseProps} />);
+    await addCocaColaOnPhone();
+    fireEvent.click(screen.getByRole('button', { name: /View cart/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Payment' }));
+    fireEvent.change(screen.getByLabelText('Payment status'), { target: { value: status } });
+    act(() => {
+      Reflect.set(navigator, 'onLine', false);
+      window.dispatchEvent(new Event('offline'));
+    });
+    try {
+      expect(screen.getByTestId('pos-complete-sheet')).toBeDisabled();
+      expect(document.querySelector('[data-pos-mobile-completion-status]')).toHaveTextContent('Reconnect to finish this sale.');
+      expect(queueOfflineSale).not.toHaveBeenCalled();
+    } finally {
+      Reflect.set(navigator, 'onLine', true);
+    }
   });
 });
 
@@ -1307,7 +1372,7 @@ describe('PosClient till selection', () => {
   });
 
   it('rotates the online idempotency key when the cashier switches till after an unclear sale', async () => {
-    mockedCompleteSaleAction.mockRejectedValueOnce(new Error('network reset after accept'));
+    mockedCompleteSaleAction.mockRejectedValueOnce(new Error('Unknown server outcome'));
     render(
       <PosClient
         {...baseProps}
@@ -1496,10 +1561,10 @@ describe('offline mobile food checkout', () => {
   }
   it('queues GH₵35 from GH₵100 tendered without a server request', async () => {
     vi.mocked(queueOfflineSale).mockResolvedValueOnce('queued-fried-rice');
-    vi.mocked(getPendingSales).mockResolvedValueOnce([{} as Awaited<ReturnType<typeof getPendingSales>>[number]]);
+    vi.mocked(getPendingSales).mockResolvedValue([{} as Awaited<ReturnType<typeof getPendingSales>>[number]]);
     await openPayment();
     expect(screen.getByText(/Offline: sales are saved on this device/)).toBeVisible();
-    expect(await screen.findByText('1 sale waiting to sync')).toBeVisible();
+    expect((await screen.findAllByText('1 sale waiting to sync')).some(el => el.checkVisibility?.() ?? true)).toBe(true);
     expect(document.querySelector('[data-pos-change-due]')).toHaveTextContent('GH₵65.00');
     const complete = screen.getByTestId('pos-complete-sheet');
     expect(complete).toBeEnabled();
@@ -1507,6 +1572,7 @@ describe('offline mobile food checkout', () => {
     await waitFor(() => expect(queueOfflineSale).toHaveBeenCalledWith(expect.objectContaining({
       shiftId: 'shift-1', cashierUserId: 'owner-1', tillId: 'till-1',
       payments: [{ method: 'CASH', amountPence: 3500 }],
+      cashReceivedPence: 10000, changeDuePence: 6500,
     })));
     expect(mockedCompleteSaleAction).not.toHaveBeenCalled();
     expect(await screen.findByText(/Saved offline/)).toBeVisible();
