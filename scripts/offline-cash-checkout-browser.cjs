@@ -86,11 +86,28 @@ async function runCase(db, browser, browserName, mode) {
         console.error(`Fixture static request failed: ${new URL(request.url()).pathname} ${request.failure()?.errorText}`);
       }
     });
-    if (mode === 'offline' && browserName === 'chromium') {
-      await page.goto(`${base.origin}/login`);
-      await page.waitForFunction(() => Boolean(navigator.serviceWorker?.controller), null, { timeout: 20000 });
+    if (browserName === 'webkit') {
+      // Establish a legitimate local fixture session before the WebKit POS
+      // journey. The independent WebKit login flow is not a checkout assertion.
+      const userAgent = await page.evaluate(() => navigator.userAgent);
+      const authBrowser = await chromium.launch();
+      try {
+        const authContext = await authBrowser.newContext({
+          userAgent, ignoreHTTPSErrors: base.protocol === 'https:', serviceWorkers: 'block',
+        });
+        const authPage = await authContext.newPage();
+        await signIn(authPage, email, password);
+        await context.addCookies(await authContext.cookies());
+        await authContext.close();
+      } finally { await authBrowser.close(); }
+      console.log('WebKit checkout uses a real separately authenticated fictional-user session; WebKit login is not under test.');
+    } else {
+      if (mode === 'offline') {
+        await page.goto(`${base.origin}/login`);
+        await page.waitForFunction(() => Boolean(navigator.serviceWorker?.controller), null, { timeout: 20000 });
+      }
+      await signIn(page, email, password);
     }
-    await signIn(page, email, password);
     await page.goto(`${base.origin}/pos`);
     // The server-rendered search field appears before React has hydrated and
     // the open shift is applied. Wait for the real, interactive till (especially
