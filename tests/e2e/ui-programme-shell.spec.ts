@@ -175,6 +175,68 @@ test.describe('UI programme shell geometry (read-only)', () => {
     await expect(trigger).toBeFocused();
   });
 
+  for (const width of [320, 390, 430]) {
+    test(`phone Home tap closes More without signing out at ${width}px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 844 });
+      await page.goto('/inventory', { waitUntil: 'domcontentloaded' });
+      const tabs = page.getByRole('navigation', { name: 'Primary mobile navigation' });
+      const more = tabs.getByRole('button', { name: 'More', exact: true });
+      await more.click();
+      const drawer = page.locator('#shell-more-drawer');
+      await expect(drawer).toBeVisible();
+      await expect(tabs).not.toHaveAttribute('inert', '');
+      const home = tabs.getByRole('link', { name: 'Home', exact: true });
+      const homeBox = await home.boundingBox();
+      const drawerBox = await drawer.boundingBox();
+      const tabsBox = await tabs.boundingBox();
+      expect(homeBox).not.toBeNull();
+      expect(drawerBox).not.toBeNull();
+      expect(tabsBox).not.toBeNull();
+      expect(drawerBox!.y + drawerBox!.height, 'drawer cannot overlap any bottom tab').toBeLessThanOrEqual(tabsBox!.y);
+      const point = { x: homeBox!.x + homeBox!.width / 2, y: homeBox!.y + homeBox!.height / 2 };
+      expect(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest('a')?.getAttribute('href'), point)).toBe('/home');
+      let unexpectedDialog = false;
+      const dismissUnexpected = async (dialog: import('@playwright/test').Dialog) => {
+        unexpectedDialog = true;
+        await dialog.dismiss();
+      };
+      page.on('dialog', dismissUnexpected);
+      try {
+        await page.mouse.click(point.x, point.y);
+        await expect(page).toHaveURL(/\/home(?:\?|$)/);
+        await expect(drawer).toBeHidden();
+        await expect(page.locator('#main-content')).not.toHaveAttribute('inert', '');
+        expect(unexpectedDialog).toBe(false);
+        // Tapping Home when already on Home must close the drawer as well.
+        await more.click();
+        await expect(drawer).toBeVisible();
+        await home.click();
+        await expect(drawer).toBeHidden();
+        await expect(page).toHaveURL(/\/home(?:\?|$)/);
+        expect(unexpectedDialog).toBe(false);
+      } finally {
+        page.off('dialog', dismissUnexpected);
+      }
+    });
+  }
+
+  test('phone Sign out requires deliberate confirmation; cancel preserves session', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/home', { waitUntil: 'domcontentloaded' });
+    await page.getByRole('navigation', { name: 'Primary mobile navigation' }).getByRole('button', { name: 'More', exact: true }).click();
+    const signOut = page.locator('[data-shell-signout="drawer"]').first();
+    await expect(signOut).toBeVisible();
+    const confirmation = page.waitForEvent('dialog');
+    const click = signOut.click();
+    const dialog = await confirmation;
+    expect(dialog.type()).toBe('confirm');
+    expect(dialog.message()).toBe('Sign out of TillFlow?');
+    await dialog.dismiss();
+    await click;
+    await expect(page).toHaveURL(/\/home(?:\?|$)/);
+    await expect(page.locator('#shell-more-drawer')).toBeVisible();
+  });
+
   test('operational list routes keep shell clearance', async ({ page }, testInfo) => {
     await page.setViewportSize({ width: 390, height: 844 });
     for (const route of ROUTES.filter((item) => !item.pos)) {
@@ -309,7 +371,7 @@ test.describe('UI programme shell geometry (read-only)', () => {
     const tabs = page.getByRole('navigation', { name: /primary mobile navigation/i });
     await expect(tabs).toBeVisible();
     await expect(tabs.getByRole('link')).toHaveCount(4);
-    for (const label of ['Home', 'POS', 'Sales', 'Inventory']) {
+    for (const label of ['Home', 'Sales', 'Inventory', 'Reports']) {
       await expect(tabs.getByRole('link', { name: label, exact: true })).toBeVisible();
     }
     await expect(tabs.getByRole('button', { name: 'More', exact: true })).toBeVisible();

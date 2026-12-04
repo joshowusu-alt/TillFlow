@@ -18,7 +18,7 @@ import MerchantBrandBadge from './MerchantBrandBadge';
 import NavTrustPanel from './NavTrustPanel';
 import NavMobileMenu from './NavMobileMenu';
 import NavIcon from './navigation/NavIcon';
-import { OPEN_MOBILE_NAV_EVENT, MOBILE_NAV_STATE_EVENT } from './BottomTabBar';
+import { OPEN_MOBILE_NAV_EVENT, CLOSE_MOBILE_NAV_EVENT, MOBILE_NAV_STATE_EVENT } from './BottomTabBar';
 import { NAV_KPI_REFRESH_EVENT, type NavKpiRefreshDetail } from '@/lib/navigation/nav-kpi-events';
 import { mobileReportingScopeLabel } from '@/lib/navigation/mobile-scope-label';
 import { SHELL_COMPACT_LANDSCAPE_MQ, SHELL_LG_PX } from '@/lib/navigation/shell-layout';
@@ -249,22 +249,34 @@ export default function TopNav({
   // and a context would force the server-component layout to wrap.
   useEffect(() => {
     const handleOpen = () => setMobileOpen(true);
+    const handleClose = () => setMobileOpen(false);
     window.addEventListener(OPEN_MOBILE_NAV_EVENT, handleOpen);
-    return () => window.removeEventListener(OPEN_MOBILE_NAV_EVENT, handleOpen);
+    window.addEventListener(CLOSE_MOBILE_NAV_EVENT, handleClose);
+    return () => {
+      window.removeEventListener(OPEN_MOBILE_NAV_EVENT, handleOpen);
+      window.removeEventListener(CLOSE_MOBILE_NAV_EVENT, handleClose);
+    };
   }, []);
 
   useEffect(() => {
     window.dispatchEvent(new CustomEvent(MOBILE_NAV_STATE_EVENT, { detail: { open: mobileOpen } }));
     const main = document.getElementById('main-content');
     const bottom = document.querySelector('.mobile-bottom-tab-bar');
+    const phone = window.matchMedia('(max-width: 767px)');
+    // The phone drawer is docked above the tab bar. The bar must remain
+    // interactive; inert would let a touch hit the layer behind it.
+    const syncBottom = () => {
+      bottom?.toggleAttribute('inert', mobileOpen && !phone.matches);
+    };
     if (mobileOpen) {
       main?.setAttribute('inert', '');
-      bottom?.setAttribute('inert', '');
     } else {
       main?.removeAttribute('inert');
-      bottom?.removeAttribute('inert');
     }
+    syncBottom();
+    phone.addEventListener('change', syncBottom);
     return () => {
+      phone.removeEventListener('change', syncBottom);
       main?.removeAttribute('inert');
       bottom?.removeAttribute('inert');
     };

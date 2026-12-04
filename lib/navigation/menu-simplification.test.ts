@@ -117,21 +117,19 @@ describe('T4 role-based business launcher menu', () => {
     );
   });
 
-  it('uses owner bottom nav without POS on tablet, and with POS on phones', () => {
+  it('uses Reports rather than POS in the owner bottom nav on phones and tablets', () => {
     const tablet = getBottomTabsForRole('OWNER');
     expect(tablet.map((tab) => tab.label)).toEqual(['Home', 'Sales', 'Inventory', 'Reports', 'More']);
     expect(tablet.some((tab) => tab.href === '/pos')).toBe(false);
     expect(tablet.some((tab) => tab.label === 'Open POS')).toBe(false);
 
     const phone = getBottomTabsForRole('OWNER', 'phone');
-    expect(phone.map((tab) => tab.label)).toEqual(['Home', 'POS', 'Sales', 'Inventory', 'More']);
-    expect(phone.some((tab) => tab.href === '/pos')).toBe(true);
-    expect(phone.some((tab) => tab.href === '/reports')).toBe(false);
+    expect(phone.map((tab) => tab.label)).toEqual(['Home', 'Sales', 'Inventory', 'Reports', 'More']);
+    expect(phone.some((tab) => tab.href === '/pos')).toBe(false);
+    expect(phone.some((tab) => tab.href === '/reports')).toBe(true);
 
     const rendered = getRenderedBottomTabsForRole('OWNER');
-    expect(rendered.map((tab) => tab.label)).toEqual(['Home', 'POS', 'Sales', 'Inventory', 'Reports', 'More']);
-    expect(rendered.find((tab) => tab.label === 'POS')?.visibilityClassName).toContain('md:hidden');
-    expect(rendered.find((tab) => tab.label === 'Reports')?.visibilityClassName).toContain('hidden md:flex');
+    expect(rendered.map((tab) => tab.label)).toEqual(['Home', 'Sales', 'Inventory', 'Reports', 'More']);
   });
 
   it('uses manager bottom nav for operational oversight', () => {
@@ -188,7 +186,7 @@ describe('T4 role-based business launcher menu', () => {
     expect(read('lib/navigation/mobile-menu-config.ts')).toContain("label: 'My Shift'");
     expect(mobileMenu).toContain('getCashierMenu(menuContext)');
     expect(mobileMenu).toContain('renderCashierCompactBody()');
-    expect(mobileMenu).toContain("isCashierCompactDrawer ? 'flex flex-col' : 'flex h-full flex-col'");
+    expect(mobileMenu).toContain("isCashierCompactDrawer ? 'flex flex-col' : 'flex h-full min-h-0 flex-col'");
   });
 
   it('keeps manager drawer operational without owner-only admin', () => {
@@ -219,7 +217,7 @@ describe('T4 role-based business launcher menu', () => {
 
   it('hides bottom-tab duplicates from the mobile drawer per role', () => {
     expect(MOBILE_TAB_NAV_HREFS_BY_ROLE.OWNER).toEqual(['/sales', '/inventory', '/reports']);
-    expect(getMobileTabNavHrefsForRole('OWNER', 'phone')).toEqual(['/pos', '/sales', '/inventory']);
+    expect(getMobileTabNavHrefsForRole('OWNER', 'phone')).toEqual(['/sales', '/inventory', '/reports']);
     expect(getMobileTabNavHrefsForRole('OWNER', 'tablet')).toEqual(['/sales', '/inventory', '/reports']);
     expect(MOBILE_TAB_NAV_HREFS_BY_ROLE.MANAGER).toEqual(['/pos', '/sales', '/inventory', '/purchases']);
     expect(MOBILE_TAB_NAV_HREFS_BY_ROLE.CASHIER).toEqual(

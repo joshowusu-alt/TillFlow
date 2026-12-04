@@ -128,7 +128,7 @@ async function runCase(db, browser, browserName, mode) {
       ]);
       await Promise.all([
         page.waitForURL(url => url.pathname === '/pos'),
-        tabs.getByRole('link', { name: 'POS', exact: true }).click(),
+        page.getByRole('link', { name: /Open POS/i }).first().click(),
       ]);
       await page.locator('[data-pos-till-open="true"]').waitFor();
       await page.getByRole('button', { name: /View cart, 1 item,/i }).waitFor();

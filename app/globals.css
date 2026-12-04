@@ -717,6 +717,33 @@ html:has(input:focus, textarea:focus, select:focus) .safe-floating-bottom {
   max-height: min(70dvh, calc(100dvh - var(--app-header-offset) - 1rem));
 }
 
+/* Phone More is docked above the persistent tabs. Never place a destructive
+   drawer control underneath an apparently tappable navigation target. */
+@media (max-width: 767px) {
+  .nav-mobile-panel,
+  .nav-mobile-panel-compact {
+    bottom: calc(var(--mobile-bottom-nav-height) + 0.75rem);
+  }
+  .nav-mobile-panel-compact {
+    max-height: min(70dvh, calc(100dvh - var(--app-header-offset) - var(--mobile-bottom-nav-height) - 1.5rem));
+    overflow-y: auto;
+  }
+}
+
+/* On very short phone landscape screens, scroll the whole sheet rather
+   than letting its fixed header and footer squeeze out the content. */
+@media (max-width: 767px) and (max-height: 500px) {
+  .nav-mobile-panel {
+    overflow-y: auto;
+  }
+  .nav-mobile-panel > div {
+    height: auto;
+  }
+  .nav-mobile-panel > div > .overflow-y-auto {
+    overflow: visible;
+  }
+}
+
 /* Reports content only. The fixed mobile tab bar is outside this scope.
    Scroll margin lets native focus scrolling clear that bar; it does not add a bar. */
 @media (max-width: 1023px) {

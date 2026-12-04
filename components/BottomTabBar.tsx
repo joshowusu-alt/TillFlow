@@ -17,6 +17,7 @@ import { useToast } from '@/components/ToastProvider';
  */
 export const OPEN_MOBILE_NAV_EVENT = 'tillflow:open-mobile-nav';
 export const MOBILE_NAV_STATE_EVENT = 'tillflow:mobile-nav-state';
+export const CLOSE_MOBILE_NAV_EVENT = 'tillflow:close-mobile-nav';
 
 /** Routes that should NOT render the bottom tab bar. POS is shown on phones only (CSS). */
 const HIDDEN_ROUTES = [
@@ -169,7 +170,7 @@ export default function BottomTabBar({ userRole }: { userRole: AppRole }) {
 
   const openMobileNav = () => {
     if (typeof window === 'undefined') return;
-    window.dispatchEvent(new CustomEvent(OPEN_MOBILE_NAV_EVENT));
+    window.dispatchEvent(new CustomEvent(menuOpen ? CLOSE_MOBILE_NAV_EVENT : OPEN_MOBILE_NAV_EVENT));
   };
 
   return (
@@ -214,7 +215,8 @@ export default function BottomTabBar({ userRole }: { userRole: AppRole }) {
                   prefetch={tab.href === '/pos' ? true : undefined}
                   onClick={(event) => {
                     const phone = window.matchMedia('(max-width: 767px)').matches;
-                    if (isPosRoute && phone && active) { event.preventDefault(); return; }
+                    if (phone && menuOpen) window.dispatchEvent(new CustomEvent(CLOSE_MOBILE_NAV_EVENT));
+                    if (phone && active && (menuOpen || isPosRoute)) { event.preventDefault(); return; }
                     const cartGuard = isPosRoute && phone
                       ? getPosNavigationBlockMessage(document.querySelector('[data-pos-navigation-guard]')?.getAttribute('data-pos-navigation-guard'))
                       : null;
