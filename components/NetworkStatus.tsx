@@ -153,6 +153,19 @@ export default function NetworkStatus() {
         };
     }, [checkPending, isProtectedSurface, toast]);
 
+    useEffect(() => {
+        if (typeof window === 'undefined') return;
+        window.dispatchEvent(
+            new CustomEvent('tillflow:sync-state', {
+                detail: {
+                    syncing,
+                    pendingCount,
+                    deadLetterCount,
+                },
+            }),
+        );
+    }, [syncing, pendingCount, deadLetterCount]);
+
     if (!isProtectedSurface) {
         return null;
     }

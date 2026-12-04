@@ -37,6 +37,7 @@ import {
   readPersistedSaleAttempt,
 } from '@/lib/payments/pos-persistence';
 import { notifyPosTransactionActive } from '@/lib/pwa/transaction-activity-guard';
+import { PosTodaySalesLine } from '@/components/pos/PosTodaySalesLine';
 import {
   applyPaidSingleMethodDefaults,
   buildOnlineSaleExternalRef,
@@ -132,6 +133,7 @@ type PosClientProps = {
   openShiftTillIds: string[];
   openShifts?: PosOpenShift[];
   cashierUserId?: string;
+  userRole?: string | null;
   welcome?: { firstName: string; userKey: string };
   products: ProductDto[];
   posCatalogueMode?: PosCatalogueMode;
@@ -179,6 +181,7 @@ export default function PosClient({
   openShiftTillIds: initialOpenTillIds,
   openShifts: initialOpenShifts,
   cashierUserId,
+  userRole,
   welcome,
   products,
   posCatalogueMode,
@@ -1873,10 +1876,12 @@ export default function PosClient({
       data-pos-mobile-phase="2"
       data-pos-cart={cartFilled ? 'filled' : 'empty'}
       data-pos-till-open={tillReady ? 'true' : 'false'}
+      data-pos-navigation-guard={isCompletingSale || ambiguousFailure ? 'unresolved-sale' : useServerCatalogue && cartFilled ? 'paged-cart' : undefined}
       data-selected-till-id={tillId}
       data-selected-shift-id={boundShiftId || undefined}
     >
       {clearUndoAvailable ? <div role="status" className="flex min-w-0 flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm"><span className="min-w-0">Cart cleared. Sale details reset.</span><button type="button" className="min-h-11 shrink-0 px-3 font-semibold text-accent" onClick={handleUndo}>Undo clear</button></div> : null}
+      <PosTodaySalesLine businessId={business.id} currency={business.currency} userRole={userRole} />
       <div className="pos-selling-layout space-y-3 sm:space-y-4" data-pos-workspace-tab={productWorkspaceTab}>
         {/* ── Scan / Search bar ─────────────────────────────── */}
         <div className="card scroll-mt-[calc(var(--app-header-offset)+0.5rem)] p-3 sm:p-4" data-pos-search-card="true">
@@ -2259,7 +2264,7 @@ export default function PosClient({
           ref={formRef}
         >
           {pendingSyncCount > 0 && (
-            <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-900">
+            <div role="status" className="max-md:hidden rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-900">
               {pendingSyncCount} {pendingSyncCount === 1 ? 'sale' : 'sales'} waiting to sync
             </div>
           )}

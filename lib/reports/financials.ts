@@ -135,6 +135,9 @@ async function _getIncomeStatement(businessId: string, startIso: string, endIso:
   }
 
   const grossProfit = retailGrossProfit == null ? null : retailGrossProfit - foodCosts - foodWaste;
+  const provisionalGross = margin.provisionalGrossProfitPence == null
+    ? null
+    : margin.provisionalGrossProfitPence - foodCosts - foodWaste;
   const incomplete = await getIncompleteStockSnapshot(businessId, db);
 
   const entries: IncomeStatementContribution[] = [];
@@ -174,6 +177,7 @@ async function _getIncomeStatement(businessId: string, startIso: string, endIso:
     otherOperatingIncome,
     grossProfit,
     netProfit: grossProfit == null ? null : grossProfit - otherExpenses + otherOperatingIncome,
+    provisionalNetProfit: provisionalGross == null ? null : provisionalGross - otherExpenses + otherOperatingIncome,
     marginState: margin.state,
     incompleteLineCount: margin.incompleteLineCount,
     stockValueIncomplete: incomplete.stockValueIncomplete,

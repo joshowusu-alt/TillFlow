@@ -7,6 +7,8 @@
  */
 
 export const SHELL_LG_PX = 1024;
+/** Tailwind `md` starts at 768px. Phones are everything below that. */
+export const SHELL_PHONE_MAX_PX = 767;
 export const SHELL_COMPACT_LANDSCAPE_MAX_HEIGHT_PX = 500;
 export const SHELL_MIN_TOUCH_TARGET_PX = 44;
 
@@ -47,16 +49,27 @@ export function classifyShellLayout(input: {
   return 'phone-portrait';
 }
 
-/** Bottom tabs exist below `lg`. POS hides them in the component. */
-export function shellUsesBottomTabs(mode: ShellMode, isPosRoute: boolean): boolean {
-  if (isPosRoute) return false;
-  return mode !== 'desktop' && mode !== 'desktop-short';
+/**
+ * Bottom tabs exist below `lg`.
+ * Phase 2A: POS also keeps them on phones (<768px) so leaving and returning is one tap.
+ * Tablet POS is unchanged and still hides the tab bar.
+ */
+export function shellUsesBottomTabs(mode: ShellMode, isPosRoute: boolean, width?: number): boolean {
+  if (mode === 'desktop' || mode === 'desktop-short') return false;
+  if (!isPosRoute) return true;
+  if (typeof width === 'number') return width <= SHELL_PHONE_MAX_PX;
+  return mode === 'phone-portrait' || mode === 'phone-keyboard';
 }
 
-/** Header hamburger is POS-only below `lg`. Non-POS uses More, not a second menu. */
-export function shellShowsHeaderHamburger(mode: ShellMode, isPosRoute: boolean): boolean {
+/**
+ * Header hamburger is a duplicate whenever the More tab is visible.
+ * It remains only on tablet POS, where the tab bar stays hidden.
+ */
+export function shellShowsHeaderHamburger(mode: ShellMode, isPosRoute: boolean, width?: number): boolean {
+  if (mode === 'desktop' || mode === 'desktop-short') return false;
   if (!isPosRoute) return false;
-  return mode !== 'desktop' && mode !== 'desktop-short';
+  if (typeof width === 'number') return width >= 768 && width < SHELL_LG_PX;
+  return mode === 'tablet';
 }
 
 /**

@@ -2,9 +2,11 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useState } from 'react';
 import type { AppRole } from '@/lib/navigation-config';
-import { getBottomTabsForRole } from '@/lib/navigation/mobile-menu-config';
+import { getRenderedBottomTabsForRole } from '@/lib/navigation/mobile-menu-config';
+import { getPosNavigationBlockMessage, shouldBlockOfflinePosNavigation, OFFLINE_POS_NAVIGATION_MESSAGE } from '@/lib/navigation/offline-pos-navigation';
+import { useToast } from '@/components/ToastProvider';
 
 /**
  * Custom DOM event used by the BottomTabBar's "More" tab to open the
@@ -16,9 +18,8 @@ import { getBottomTabsForRole } from '@/lib/navigation/mobile-menu-config';
 export const OPEN_MOBILE_NAV_EVENT = 'tillflow:open-mobile-nav';
 export const MOBILE_NAV_STATE_EVENT = 'tillflow:mobile-nav-state';
 
-/** Routes that should NOT render the bottom tab bar. */
+/** Routes that should NOT render the bottom tab bar. POS is shown on phones only (CSS). */
 const HIDDEN_ROUTES = [
-  '/pos',
   '/receipts',
   '/login',
   '/register',
@@ -143,6 +144,9 @@ function TabIcon({ name }: { name: TabIconName }) {
 export default function BottomTabBar({ userRole }: { userRole: AppRole }) {
   const pathname = usePathname() ?? '';
   const [menuOpen, setMenuOpen] = useState(false);
+  const { toast } = useToast();
+
+  const isPosRoute = pathname === '/pos' || pathname.startsWith('/pos/');
 
   useEffect(() => {
     const onState = (event: Event) => {
@@ -152,21 +156,27 @@ export default function BottomTabBar({ userRole }: { userRole: AppRole }) {
     return () => window.removeEventListener(MOBILE_NAV_STATE_EVENT, onState);
   }, []);
 
+  useLayoutEffect(() => {
+    document.documentElement.toggleAttribute('data-route-pos', isPosRoute);
+    return () => document.documentElement.removeAttribute('data-route-pos');
+  }, [isPosRoute]);
+
   if (HIDDEN_ROUTES.some((route) => pathname === route || pathname.startsWith(`${route}/`))) {
     return null;
   }
+
+  const tabs = getRenderedBottomTabsForRole(userRole);
 
   const openMobileNav = () => {
     if (typeof window === 'undefined') return;
     window.dispatchEvent(new CustomEvent(OPEN_MOBILE_NAV_EVENT));
   };
 
-  const tabs = getBottomTabsForRole(userRole);
-
   return (
     <nav
       aria-label="Primary mobile navigation"
-      className="mobile-bottom-tab-bar fixed inset-x-0 z-40 border-t border-slate-200/80 bg-white/95 backdrop-blur-xl shadow-[0_-2px_14px_rgba(15,23,42,0.06)] keyboard-safe-fixed-bottom hide-when-keyboard-open lg:hidden"
+      data-pos-tabs={isPosRoute ? 'true' : undefined}
+      className="mobile-bottom-tab-bar fixed inset-x-0 z-50 border-t border-slate-200/80 bg-white/95 backdrop-blur-xl shadow-[0_-2px_14px_rgba(15,23,42,0.06)] keyboard-safe-fixed-bottom lg:hidden"
     >
       <ul className="mx-auto flex max-w-screen-sm items-stretch justify-around gap-1 px-2 py-1.5">
         {tabs.map((tab) => {
@@ -185,7 +195,7 @@ export default function BottomTabBar({ userRole }: { userRole: AppRole }) {
           );
 
           return (
-            <li key={tab.label} className={tab.opensMenu ? 'flex-1 max-sm:hidden' : 'flex-1'}>
+            <li key={tab.label} className={tab.visibilityClassName ?? 'flex-1'}>
               {tab.opensMenu ? (
                 <button
                   type="button"
@@ -202,6 +212,17 @@ export default function BottomTabBar({ userRole }: { userRole: AppRole }) {
                 <Link
                   href={tab.href!}
                   prefetch={tab.href === '/pos' ? true : undefined}
+                  onClick={(event) => {
+                    const phone = window.matchMedia('(max-width: 767px)').matches;
+                    if (isPosRoute && phone && active) { event.preventDefault(); return; }
+                    const cartGuard = isPosRoute && phone
+                      ? getPosNavigationBlockMessage(document.querySelector('[data-pos-navigation-guard]')?.getAttribute('data-pos-navigation-guard'))
+                      : null;
+                    if (cartGuard || shouldBlockOfflinePosNavigation({ pathname, href: tab.href!, online: navigator.onLine, phone })) {
+                      event.preventDefault();
+                      toast(cartGuard ?? OFFLINE_POS_NAVIGATION_MESSAGE, 'info');
+                    }
+                  }}
                   aria-current={active ? 'page' : undefined}
                   className={`${common} ${stateClasses}`}
                 >

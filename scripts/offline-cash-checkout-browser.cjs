@@ -117,8 +117,26 @@ async function runCase(db, browser, browserName, mode) {
     await search.click();
     await search.fill(product.name);
     await page.getByRole('button', { name: new RegExp(product.name) }).click();
+    const tabs = page.getByRole('navigation', { name: 'Primary mobile navigation' });
+    if (mode === 'offline') {
+      // The normal online round trip must preserve the selected till and cart.
+      await search.evaluate(el => el.blur());
+      await page.getByRole('button', { name: /View cart, 1 item,/i }).waitFor();
+      await Promise.all([
+        page.waitForURL(url => url.pathname === '/home'),
+        tabs.getByRole('link', { name: 'Home', exact: true }).click(),
+      ]);
+      await Promise.all([
+        page.waitForURL(url => url.pathname === '/pos'),
+        tabs.getByRole('link', { name: 'POS', exact: true }).click(),
+      ]);
+      await page.locator('[data-pos-till-open="true"]').waitFor();
+      await page.getByRole('button', { name: /View cart, 1 item,/i }).waitFor();
+      await waitFor(async () => (await page.locator('[data-pos-till-open="true"]').getAttribute('data-selected-shift-id')) === shift.id, 'Original shift was not restored');
+    }
     await page.getByRole('button', { name: /View cart/i }).click();
     const dialog = page.getByRole('dialog', { name: /Cart & checkout/i });
+    await tabs.waitFor({ state: 'hidden' });
     await dialog.getByRole('button', { name: 'Payment', exact: true }).click();
     await dialog.getByLabel(/Cash tendered/i).fill('60');
     await dialog.getByLabel(/Cash tendered/i).evaluate(el => el.blur());
@@ -155,7 +173,7 @@ async function runCase(db, browser, browserName, mode) {
     }
 
     await complete.click();
-    await page.getByText(/Saved offline/).waitFor({ timeout: 15000 });
+    await page.getByText(/Saved offline —/).waitFor({ timeout: 15000 });
     const queued = await pendingQueue(page, business.id);
     mkdirSync('tmp/offline-cash-evidence', { recursive: true });
     await page.screenshot({ path: `tmp/offline-cash-evidence/${browserName}-${mode}-390.png`, animations: 'disabled' });
@@ -165,6 +183,13 @@ async function runCase(db, browser, browserName, mode) {
     assert.deepEqual(queued[0].payments, [{ method: 'CASH', amountPence: 4800 }]);
     const attempt = queued[0].idempotencyKey;
     assert.ok(attempt);
+    if (mode === 'offline') {
+      // Offline navigation must not strand an acknowledged local sale.
+      await tabs.getByRole('link', { name: 'Home', exact: true }).click();
+      await page.getByText('Reconnect to open another section. Your till and saved sales are safe here.').waitFor();
+      assert.equal(new URL(page.url()).pathname, '/pos');
+      assert.equal((await pendingQueue(page, business.id)).length, 1);
+    }
     if (mode !== 'offline') assert.ok(held, 'Expected actual Next checkout request');
     if (mode === 'committed-response-lost') {
       const original = await db.salesInvoice.findFirst({ where: { businessId: business.id } });

@@ -149,12 +149,12 @@ test.describe('UI programme shell geometry (read-only)', () => {
     await attachShot(page, testInfo, 'pos-landscape-after-rotation');
   });
 
-  test('Home phone header drawer exposes identity and Sign out without a second menu', async ({ page }, testInfo) => {
+  test('Home phone More tab exposes identity and Sign out without a second menu', async ({ page }, testInfo) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto('/home', { waitUntil: 'domcontentloaded' });
     await page.locator('#main-content').waitFor({ state: 'visible' });
-    await expect(page.locator('[data-shell-more="true"]')).toBeHidden();
-    const trigger = page.locator('[data-shell-menu-button="true"]');
+    await expect(page.locator('[data-shell-menu-button="true"]')).toBeHidden();
+    const trigger = page.locator('[data-shell-more="true"]');
     await expect(trigger).toBeVisible();
     await trigger.click();
     await expect(page.locator('[data-phone-menu-user]')).toBeVisible();
@@ -301,12 +301,18 @@ test.describe('UI programme shell geometry (read-only)', () => {
     await page.locator('#main-content').waitFor({ state: 'visible' });
     const status = page.locator('[data-phone-sync-status]');
     await expect(status).toBeVisible();
-    await expect(status).toHaveText(/Sync ready|Offline/);
-    await expect(page.locator('[data-shell-menu-button="true"]')).toBeVisible();
-    await expect(page.locator('[data-shell-more="true"]')).toBeHidden();
+    await expect(status).toHaveText(/Saved offline|Offline|waiting to sync|Syncing|Sync ready|rejected/i);
+    await expect(page.locator('[data-shell-menu-button="true"]')).toBeHidden();
+    await expect(page.locator('[data-shell-more="true"]')).toBeVisible();
     const desktopNav = page.locator('nav[aria-label="Main navigation"]');
     await expect(desktopNav).toHaveAttribute('inert', '');
-    await expect(page.getByRole('navigation', { name: /primary mobile navigation/i })).toBeVisible();
+    const tabs = page.getByRole('navigation', { name: /primary mobile navigation/i });
+    await expect(tabs).toBeVisible();
+    await expect(tabs.getByRole('link')).toHaveCount(4);
+    for (const label of ['Home', 'POS', 'Sales', 'Inventory']) {
+      await expect(tabs.getByRole('link', { name: label, exact: true })).toBeVisible();
+    }
+    await expect(tabs.getByRole('button', { name: 'More', exact: true })).toBeVisible();
   });
 
   test('loading harness route is compiled out of the application', async ({ page }) => {

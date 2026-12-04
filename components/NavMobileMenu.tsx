@@ -9,7 +9,7 @@ import {
   getCashierMenu,
   getManagerMenu,
   getOwnerLauncherMenu,
-  MOBILE_TAB_NAV_HREFS_BY_ROLE,
+  getMobileTabNavHrefsForRole,
   type MobileBrowseArea,
   type MobileNavContext,
   type MobileNavLink,
@@ -20,6 +20,9 @@ import NavIcon from './navigation/NavIcon';
 import { useBodyScrollLock } from '@/hooks/useBodyScrollLock';
 import { useFocusTrap } from '@/hooks/useFocusTrap';
 import type { TopNavUser } from './TopNav';
+import { useMatchMedia } from '@/hooks/useMatchMedia';
+import { getPosNavigationBlockMessage, shouldBlockOfflinePosNavigation, OFFLINE_POS_NAVIGATION_MESSAGE } from '@/lib/navigation/offline-pos-navigation';
+import { useToast } from '@/components/ToastProvider';
 
 interface NavMobileMenuProps {
   mobileOpen: boolean;
@@ -98,7 +101,9 @@ export default function NavMobileMenu({
     [features, momoEnabled, user.role],
   );
 
-  const hiddenTabHrefs = MOBILE_TAB_NAV_HREFS_BY_ROLE[user.role];
+  const isPhone = useMatchMedia('(max-width: 767px)');
+  const { toast } = useToast();
+  const hiddenTabHrefs = getMobileTabNavHrefsForRole(user.role, isPhone ? 'phone' : 'tablet');
 
   const ownerMenu = useMemo(
     () => (user.role === 'OWNER' ? getOwnerLauncherMenu(menuContext, hiddenTabHrefs) : null),
@@ -138,8 +143,23 @@ export default function NavMobileMenu({
   const isCashierCompactDrawer = user.role === 'CASHIER';
   const panelClassName = isCashierCompactDrawer ? 'nav-mobile-panel-compact' : 'nav-mobile-panel';
 
-  const handleNavigateStart = (href: string) => {
+  const handleNavigateStart = (href: string, event: React.MouseEvent<HTMLAnchorElement>) => {
+    const isPosRoute = pathname === '/pos' || pathname.startsWith('/pos/');
+    const cartGuard = isPosRoute && isPhone && href !== pathname
+      ? getPosNavigationBlockMessage(document.querySelector('[data-pos-navigation-guard]')?.getAttribute('data-pos-navigation-guard'))
+      : null;
+    if (isPosRoute && isPhone && href === pathname) {
+      event.preventDefault();
+      setMobileOpen(false);
+      return;
+    }
+    if (cartGuard || shouldBlockOfflinePosNavigation({ pathname, href, online: navigator.onLine, phone: isPhone })) {
+      event.preventDefault();
+      toast(cartGuard ?? OFFLINE_POS_NAVIGATION_MESSAGE, 'info');
+      return;
+    }
     onNavigateStart?.(href);
+    setMobileOpen(false);
   };
 
   const toggleArea = (areaId: string) => {
@@ -202,9 +222,8 @@ export default function NavMobileMenu({
         className={`${baseClasses} ${stateClasses}`.trim()}
         aria-busy={isPending || undefined}
         data-mobile-nav-pending={isPending ? 'true' : undefined}
-        onClick={() => {
-          handleNavigateStart(item.href);
-          setMobileOpen(false);
+        onClick={(event) => {
+          handleNavigateStart(item.href, event);
         }}
       >
         <span className="flex min-w-0 items-center gap-2.5">
@@ -237,9 +256,8 @@ export default function NavMobileMenu({
         className={`flex min-h-[4.75rem] flex-col items-start gap-2 rounded-2xl border border-slate-200/80 bg-white p-3 text-left shadow-sm transition active:scale-[0.99] ${stateClasses}`.trim()}
         aria-busy={isPending || undefined}
         data-mobile-nav-pending={isPending ? 'true' : undefined}
-        onClick={() => {
-          handleNavigateStart(item.href);
-          setMobileOpen(false);
+        onClick={(event) => {
+          handleNavigateStart(item.href, event);
         }}
       >
         <span
@@ -297,9 +315,8 @@ export default function NavMobileMenu({
       <Link
         href="/help"
         className="btn-ghost w-full py-2 text-sm"
-        onClick={() => {
-          handleNavigateStart('/help');
-          setMobileOpen(false);
+        onClick={(event) => {
+          handleNavigateStart('/help', event);
         }}
       >
         Help & support
@@ -322,9 +339,8 @@ export default function NavMobileMenu({
         <Link
           href="/help"
           className="flex min-h-11 items-center gap-2.5 rounded-xl border border-slate-200/70 bg-white px-3.5 py-3 text-sm font-medium text-ink"
-          onClick={() => {
-            handleNavigateStart('/help');
-            setMobileOpen(false);
+          onClick={(event) => {
+            handleNavigateStart('/help', event);
           }}
         >
           <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-slate-100 text-slate-600">

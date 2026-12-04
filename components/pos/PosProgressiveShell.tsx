@@ -66,6 +66,7 @@ type PosProgressiveShellProps = {
   };
   store: { id: string; name: string };
   cashierUserId?: string;
+  userRole?: string | null;
   welcomeFirstName?: string;
   products: SellableProductDto[];
   posCatalogueMode?: PosCatalogueMode;
@@ -77,6 +78,7 @@ export function PosProgressiveShell({
   business,
   store,
   cashierUserId,
+  userRole,
   welcomeFirstName,
   products,
   posCatalogueMode,
@@ -148,6 +150,7 @@ export function PosProgressiveShell({
         openShiftTillIds={extras.openShiftTillIds}
         openShifts={extras.openShifts}
         cashierUserId={extras.cashierUserId}
+        userRole={userRole}
         welcome={welcomeFirstName && cashierUserId ? { firstName: welcomeFirstName, userKey: cashierUserId } : undefined}
         customers={extras.customers}
         units={extras.units}

@@ -34,6 +34,16 @@ describe('Owner Home presentation', () => {
     expect(screen.getByRole('link', { name: /Profit incomplete — Fix now/ })).toHaveAttribute('href', expect.stringContaining('issues=1'));
   });
 
+  it('still shows profit when costs are missing, with a plain note', () => {
+    render(<HomeFigures scope="Main branch" figures={[
+      { label: 'Sales', value: 'GH₵15.00', href: '/sales' },
+      { label: 'Profit', value: 'GH₵3.50', note: 'Profit may be higher or lower until product costs are filled in', href: '/reports/income-statement/entries?issues=1' },
+    ]} />);
+    expect(screen.getByText('GH₵3.50')).toBeVisible();
+    expect(screen.getByText('Profit may be higher or lower until product costs are filled in')).toBeVisible();
+    expect(screen.queryByText('Profit incomplete — Fix now →')).not.toBeInTheDocument();
+  });
+
   it('shows only a short upgrade line for Starter', () => {
     render(<HomeFigures scope="Main branch" figures={[{ label: 'Profit', value: null, upgrade: true }]} />);
     expect(screen.getByText('Profit · on Growth')).toBeVisible();

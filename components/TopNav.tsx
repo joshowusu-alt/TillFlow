@@ -5,6 +5,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { Suspense, useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import { refreshCurrentView } from '@/app/actions/refresh';
 import { useNetworkStatus } from '@/hooks/useNetworkStatus';
+import { useMobileSyncStatus } from '@/hooks/useMobileSyncStatus';
 import { getFeatures, hasPlanAccess, type BusinessPlan, type StoreMode } from '@/lib/features';
 import { formatMoney } from '@/lib/format';
 import { getFeatureLockLabel, NAV_GROUPS, type FeatureKey } from '@/lib/navigation-config';
@@ -86,6 +87,7 @@ export default function TopNav({
   const [suppressDesktopNav, setSuppressDesktopNav] = useState(false);
   const lastSalesRefreshAtRef = useRef(todaySales ? Date.now() : 0);
   const isOnline = useNetworkStatus();
+  const mobileSyncStatus = useMobileSyncStatus();
   const router = useRouter();
   const [isRefreshing, startRefreshTransition] = useTransition();
 
@@ -625,12 +627,12 @@ export default function TopNav({
               <Suspense fallback={<span className="truncate text-xs">{storeName || 'Select branch'}</span>}>
                 <OperationalStoreSwitcher stores={stores} selectedStoreId={storeId} selectedStoreName={storeName} canSwitch={canSwitchStore} controlLabel={isPosRoute ? 'Recording in branch' : 'Operating branch'} />
               </Suspense>
-              <span data-phone-sync-status className={isOnline ? 'status-badge-online' : 'status-badge-offline'}>{isOnline ? 'Sync ready' : 'Offline'}</span>
+              <span data-phone-sync-status className={mobileSyncStatus.className}>{mobileSyncStatus.label}</span>
             </div>
             <button
               type="button"
               className={`app-shell-menu-button h-11 w-11 items-center justify-center rounded-xl border border-slate-200/80 bg-white shadow-sm transition hover:bg-slate-50 active:bg-slate-100 ${
-                isPosRoute ? 'flex lg:hidden' : 'hidden max-sm:flex'
+                isPosRoute ? 'hidden md:flex lg:hidden' : 'hidden'
               }`}
               onClick={() => setMobileOpen((prev) => !prev)}
               aria-expanded={mobileOpen}
@@ -673,8 +675,11 @@ export default function TopNav({
                 Today · All branches
               </span>
             ) : null}
-            <span className={`${isOnline ? 'status-badge-online' : 'status-badge-offline'} max-w-full`}>
+            <span className={`${isOnline ? 'status-badge-online' : 'status-badge-offline'} max-w-full max-md:hidden`}>
               {isOnline ? 'Sync ready' : 'Offline mode'}
+            </span>
+            <span data-phone-status-strip className={`${mobileSyncStatus.className} max-w-full md:hidden`}>
+              {mobileSyncStatus.label}
             </span>
             {mobileSales ? (
               <span

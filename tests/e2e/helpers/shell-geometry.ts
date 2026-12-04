@@ -128,7 +128,9 @@ export async function expectShellContract(
   expect(geo.trustNameVisible, 'owner header identity matches viewport').toBe(!compactPhone);
   if (compactPhone) {
     expect(geo.phoneSyncVisible, 'compact sync status remains visible').toBe(true);
-    await expect(page.locator('[data-phone-sync-status]')).toHaveText(/Sync ready|Offline/);
+    await expect(page.locator('[data-phone-sync-status]')).toHaveText(
+      /Saved offline|Offline|waiting to sync|Syncing|Sync ready|rejected/i,
+    );
   }
   expect(geo.logoVisible, 'logo visible').toBe(true);
   expect(geo.logoHeight, 'logo readable').toBeGreaterThanOrEqual(16);
@@ -140,9 +142,9 @@ export async function expectShellContract(
   }
 
   expect(geo.headerSignOutVisible).toBe(shellShowsHeaderSignOut(mode));
-  expect(geo.hamburgerVisible).toBe(compactPhone || shellShowsHeaderHamburger(mode, isPosRoute));
-  if (!options.keepFocus) expect(geo.bottomVisible, 'bottom navigation remains visible outside POS when not typing').toBe(shellUsesBottomTabs(mode, isPosRoute));
-  expect(geo.moreVisible).toBe(!compactPhone && shellUsesBottomTabs(mode, isPosRoute) && geo.bottomVisible);
+  expect(geo.hamburgerVisible).toBe(shellShowsHeaderHamburger(mode, isPosRoute, geo.width));
+  if (!options.keepFocus) expect(geo.bottomVisible, 'bottom navigation remains visible on phones, including POS, when not typing').toBe(shellUsesBottomTabs(mode, isPosRoute, geo.width));
+  expect(geo.moreVisible).toBe(shellUsesBottomTabs(mode, isPosRoute, geo.width) && geo.bottomVisible);
   expect(Number(geo.hamburgerVisible) + Number(geo.moreVisible), 'no duplicate menu entry').toBeLessThanOrEqual(1);
 
   if (geo.bottomVisible && geo.bottomTop !== null) {
@@ -186,7 +188,23 @@ export async function expectShellContract(
 export async function expectSignOutReachable(page: Page, isPosRoute: boolean) {
   const { geo, mode } = await expectShellContract(page, isPosRoute);
   if (geo.headerSignOutVisible) return { geo, mode };
-  if (isPosRoute || geo.width < 640) {
+  if (geo.moreVisible) {
+    const more = page.locator('[data-shell-more="true"]');
+    await expect(more).toBeVisible();
+    await more.click();
+    await expect(page.locator('[data-shell-signout="drawer"]').first()).toBeVisible();
+    if (geo.width < 640) {
+      await expect(page.locator('[data-phone-menu-user]')).toBeVisible();
+      await expect(page.locator('[data-phone-menu-user]')).not.toBeEmpty();
+    }
+    await page.keyboard.press('Escape');
+    const overlay = page.locator('[data-shell-drawer-overlay="true"]');
+    if (await overlay.isVisible().catch(() => false)) {
+      await overlay.click({ force: true });
+    }
+    return { geo, mode };
+  }
+  if (isPosRoute || geo.hamburgerVisible) {
     const hamburger = page.locator('[data-shell-menu-button="true"]');
     await expect(hamburger).toBeVisible();
     const box = await hamburger.boundingBox();

@@ -1006,6 +1006,22 @@ async function run() {
     step('BONUS Branch product shortcut screens');
     const shortcutStoreId = reportHistoryStoreId;
     for (const product of bulkProducts) await prisma.inventoryBalance.create({ data: { storeId: shortcutStoreId, productId: product.id, qtyOnHandBase: 10 } });
+    // Direct fixture writes bypass the application inventory tag invalidation.
+    // Phone POS prefetch can already have cached the earlier zero stock.
+    // Use the existing scoped refresh on this non-POS page before opening POS.
+    await page.setViewportSize({ width: 1600, height: 900 });
+    try {
+      const refreshButton = page.getByTitle('Refresh data', { exact: true });
+      const refreshPath = new URL(page.url()).pathname;
+      const [refreshResponse] = await Promise.all([
+        page.waitForResponse(response => new URL(response.url()).pathname === refreshPath &&
+          response.request().method() === 'POST' && !!response.request().headers()['next-action']),
+        refreshButton.click(),
+      ]);
+      if (!refreshResponse.ok()) throw new Error('Shortcut fixture cache refresh failed');
+    } finally {
+      await page.setViewportSize({ width: 1280, height: 900 });
+    }
     const shortcutLoad = page.waitForResponse(response => response.url().includes('/api/pos/shortcuts?'));
     await page.goto(`${BASE_URL}/pos`, { waitUntil: 'networkidle' });
     const shortcutPanel = page.getByRole('region', { name: 'Product shortcuts', exact: true });
@@ -1025,7 +1041,15 @@ async function run() {
       const savedShortcutStore = await prisma.store.findUniqueOrThrow({ where: { id: shortcutStoreId }, select: { posShortcutsJson: true } });
       const savedShortcutScreen = JSON.parse(savedShortcutStore.posShortcutsJson).screens.find(screen => screen.name === shortcutScreenName);
       if (!savedShortcutScreen || !bulkProducts.some(product => savedShortcutScreen.productIds.includes(product.id))) throw new Error('Shortcut did not save actual product IDs');
+      const reloadedShortcuts = page.waitForResponse(response => response.url().includes('/api/pos/shortcuts?'));
       await page.reload({ waitUntil: 'networkidle' });
+      const reloadedShortcutResponse = await reloadedShortcuts;
+      if (!reloadedShortcutResponse.ok()) throw new Error('Shortcut reload failed');
+      const reloadedShortcutData = await reloadedShortcutResponse.json();
+      const savedProductId = savedShortcutScreen.productIds[0];
+      const savedProduct = reloadedShortcutData.products.find(product => product.id === savedProductId);
+      if (!savedProduct || savedProduct.onHandBase !== 10) throw new Error('Shortcut fixture did not return its seeded stock');
+      await shortcutPanel.getByRole('button', { name: 'Manage shortcuts', exact: true }).waitFor();
       await shortcutPanel.getByRole('combobox', { name: 'Quick access screen', exact: true }).selectOption(savedShortcutScreen.id);
       const shortcutTile = shortcutPanel.locator('div.grid button').first();
       await shortcutTile.waitFor();

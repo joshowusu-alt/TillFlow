@@ -22,6 +22,7 @@ describe('margin cost authority', () => {
     expect(result.state).toBe('READY');
     expect(result.recognisedSalesPence).toBe(9_500);
     expect(result.grossProfitPence).toBe(5_500);
+    expect(result.provisionalGrossProfitPence).toBe(5_500);
   });
 
   it('treats authoritative zero as READY only when that evidence is supplied', () => {
@@ -97,6 +98,20 @@ describe('margin cost authority', () => {
     expect(result.grossProfitPence).toBeNull();
     expect(result.incompleteLineCount).toBe(1);
     expect(result.recognisedSalesPence).toBe(8_000);
+    expect(result.provisionalGrossProfitPence).toBe(8_000);
+  });
+
+  it('adds known-cost profit and missing-cost revenue without changing the authoritative margin', () => {
+    const result = evaluateMarginSet([{
+      paymentStatus: 'PAID', discountPence: 0,
+      lines: [
+        { lineSubtotalPence: 4800, lineDiscountPence: 0, promoDiscountPence: 0, lineCostPence: 3000, qtyBase: 1 },
+        { lineSubtotalPence: 1200, lineDiscountPence: 0, promoDiscountPence: 0, lineCostPence: 0, qtyBase: 1 },
+      ],
+    }]);
+    expect(result.state).toBe('INCOMPLETE_COSTS');
+    expect(result.grossProfitPence).toBeNull();
+    expect(result.provisionalGrossProfitPence).toBe(3000);
   });
 
   it('allocates an invoice discount in integer half-up pesewas with the remainder on the largest line', () => {
