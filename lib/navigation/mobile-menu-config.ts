@@ -335,31 +335,17 @@ export const MOBILE_TAB_NAV_HREFS_BY_ROLE: Record<AppRole, readonly string[]> = 
     : ['/pos', CASHIER_MY_SALES_ROUTE, '/shifts', '/help'],
 };
 
-const OWNER_PHONE_TAB_NAV_HREFS = ['/pos', '/sales', '/inventory'] as const;
-
 /** Destinations already on the visible bottom bar for this viewport. */
 export function getMobileTabNavHrefsForRole(
   role: AppRole,
-  viewport: BottomTabViewport = 'tablet',
+  _viewport: BottomTabViewport = 'tablet',
 ): readonly string[] {
-  if (role === 'OWNER' && viewport === 'phone') return OWNER_PHONE_TAB_NAV_HREFS;
   return MOBILE_TAB_NAV_HREFS_BY_ROLE[role];
 }
 
-/**
- * Tabs to render in the bottom bar. Owner POS/Reports swap by CSS breakpoint
- * so the first paint matches the viewport and tablet stays unchanged.
- */
+/** Owners reach POS from Home; Reports occupies the permanent tab. */
 export function getRenderedBottomTabsForRole(role: AppRole): BottomTabDefinition[] {
-  if (role !== 'OWNER') return getBottomTabsForRole(role);
-  return [
-    OWNER_HOME_TAB,
-    { ...OWNER_POS_TAB, visibilityClassName: 'flex-1 md:hidden' },
-    OWNER_SALES_TAB,
-    OWNER_INVENTORY_TAB,
-    { ...OWNER_REPORTS_TAB, visibilityClassName: 'hidden md:flex flex-1' },
-    OPEN_MENU_TAB,
-  ];
+  return getBottomTabsForRole(role);
 }
 
 export function itemIsVisible(item: Pick<MobileNavLink, 'roles' | 'href' | 'requiresFeature'>, context: MobileNavContext) {
@@ -444,13 +430,6 @@ const OWNER_HOME_TAB: BottomTabDefinition = {
   match: (pathname) => pathname === '/home' || pathname === '/onboarding' || pathname === '/',
 };
 
-const OWNER_POS_TAB: BottomTabDefinition = {
-  label: 'POS',
-  icon: 'pos',
-  href: '/pos',
-  match: (pathname) => pathname.startsWith('/pos'),
-};
-
 const OWNER_SALES_TAB: BottomTabDefinition = {
   label: 'Sales',
   icon: 'sales',
@@ -474,14 +453,11 @@ const OWNER_REPORTS_TAB: BottomTabDefinition = {
 
 export function getBottomTabsForRole(
   role: AppRole,
-  viewport: BottomTabViewport = 'tablet',
+  _viewport: BottomTabViewport = 'tablet',
 ): BottomTabDefinition[] {
   const openMenuTab = OPEN_MENU_TAB;
 
   if (role === 'OWNER') {
-    if (viewport === 'phone') {
-      return [OWNER_HOME_TAB, OWNER_POS_TAB, OWNER_SALES_TAB, OWNER_INVENTORY_TAB, openMenuTab];
-    }
     return [OWNER_HOME_TAB, OWNER_SALES_TAB, OWNER_INVENTORY_TAB, OWNER_REPORTS_TAB, openMenuTab];
   }
 

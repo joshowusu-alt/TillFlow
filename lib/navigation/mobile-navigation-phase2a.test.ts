@@ -16,12 +16,12 @@ import {
 const read = (path: string) => readFileSync(join(process.cwd(), path), 'utf8');
 
 describe('Phase 2A mobile navigation', () => {
-  it('gives owners five phone tabs including POS and More, and keeps the tablet set', () => {
+  it('gives owners five phone tabs including Reports and More, with POS on Home', () => {
     expect(getBottomTabsForRole('OWNER', 'phone').map((tab) => tab.label)).toEqual([
       'Home',
-      'POS',
       'Sales',
       'Inventory',
+      'Reports',
       'More',
     ]);
     expect(getBottomTabsForRole('OWNER', 'tablet').map((tab) => tab.label)).toEqual([
@@ -31,10 +31,9 @@ describe('Phase 2A mobile navigation', () => {
       'Reports',
       'More',
     ]);
-    expect(getMobileTabNavHrefsForRole('OWNER', 'phone')).toEqual(['/pos', '/sales', '/inventory']);
-    expect(getRenderedBottomTabsForRole('OWNER').find((tab) => tab.href === '/pos')?.visibilityClassName).toContain(
-      'md:hidden',
-    );
+    expect(getMobileTabNavHrefsForRole('OWNER', 'phone')).toEqual(['/sales', '/inventory', '/reports']);
+    expect(getRenderedBottomTabsForRole('OWNER').some((tab) => tab.href === '/pos')).toBe(false);
+    expect(read('components/owner-home/HomeOverviewView.tsx')).toContain("label: 'Open POS'");
   });
 
   it('shows bottom tabs on phone POS and keeps tablet POS on the hamburger', () => {

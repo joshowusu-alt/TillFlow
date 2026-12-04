@@ -321,7 +321,7 @@ export default function NavMobileMenu({
       >
         Help & support
       </Link>
-      <LogoutForm>
+      <LogoutForm confirmSignOut={isPhone}>
         <button type="submit" className="btn-ghost w-full py-2 text-sm text-black/70" data-shell-signout="drawer">
           Sign out
         </button>
@@ -348,7 +348,7 @@ export default function NavMobileMenu({
           </span>
           Help & support
         </Link>
-        <LogoutForm>
+        <LogoutForm confirmSignOut={isPhone}>
           <button
             type="submit"
             className="flex min-h-11 w-full items-center gap-2.5 rounded-xl border border-slate-200/70 bg-white px-3.5 py-3 text-left text-sm font-medium text-black/70"
@@ -383,14 +383,15 @@ export default function NavMobileMenu({
         ref={panelRef}
         id="shell-more-drawer"
         role="dialog"
-        aria-modal="true"
+        aria-modal={!isPhone}
         aria-labelledby="shell-more-drawer-title"
         tabIndex={-1}
         className={`${panelClassName} fixed z-50 overflow-hidden rounded-[28px] border border-slate-200/80 bg-white/95 shadow-floating backdrop-blur-xl motion-reduce:backdrop-blur-none lg:hidden`}
+        data-shell-mobile-drawer="true"
         data-mobile-drawer-variant={isCashierCompactDrawer ? 'cashier-compact' : user.role === 'OWNER' ? 'owner-launcher' : 'manager-menu'}
       >
-        <div className={isCashierCompactDrawer ? 'flex flex-col' : 'flex h-full flex-col'}>
-          <div className="border-b border-slate-200/80 bg-gradient-to-r from-slate-50 via-white to-blue-50/60 px-4 py-4">
+        <div className={isCashierCompactDrawer ? 'flex flex-col' : 'flex h-full min-h-0 flex-col'}>
+          <div className="shrink-0 border-b border-slate-200/80 bg-gradient-to-r from-slate-50 via-white to-blue-50/60 px-4 py-4">
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
                 <div id="shell-more-drawer-title" className="truncate text-base font-semibold text-ink">
@@ -431,7 +432,7 @@ export default function NavMobileMenu({
             renderCashierCompactBody()
           ) : (
             <>
-              <div className="flex-1 overflow-y-auto overscroll-contain px-3.5 py-3.5 pb-6">
+              <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3.5 py-3.5 pb-6">
                 {user.role === 'OWNER' && ownerMenu ? (
                   <div className="space-y-4">
                     <section>
