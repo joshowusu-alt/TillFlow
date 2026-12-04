@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
-  combineTodaySales,
   formatPosTodaySalesLine,
-  pendingSalesContribution,
+  isCurrentPosTodaySales,
+  posTodaySalesCacheKey,
   shouldShowPosTodaySalesLine,
 } from './today-sales-line';
 
@@ -16,12 +16,13 @@ describe('POS today-so-far line', () => {
     expect(formatPosTodaySalesLine(3, 1550, 'GHS')).not.toMatch(/profit/i);
   });
 
-  it('adds pending offline sales onto the last known business-wide total', () => {
-    const known = { txCount: 4, totalPence: 10000 };
-    const pending = pendingSalesContribution([
-      { payments: [{ amountPence: 120 }] },
-      { payments: [{ amountPence: 250 }] },
-    ]);
-    expect(combineTodaySales(known, pending)).toEqual({ txCount: 6, totalPence: 10370 });
+  it('rejects stale, corrupt and wrong-business snapshots at tenant midnight', () => {
+    const known = { businessId: 'a', dayKey: '2026-12-03', timeZone: 'Africa/Nairobi', currency: 'GHS', txCount: 4, totalPence: 10000 };
+    expect(isCurrentPosTodaySales(known, 'a', new Date('2026-12-03T20:59:59Z'))).toBe(true);
+    expect(isCurrentPosTodaySales(known, 'a', new Date('2026-12-03T21:00:00Z'))).toBe(false);
+    expect(isCurrentPosTodaySales(known, 'b', new Date('2026-12-03T20:59:59Z'))).toBe(false);
+    expect(isCurrentPosTodaySales({ ...known, timeZone: 'bad' }, 'a', new Date('2026-12-03T20:59:59Z'))).toBe(false);
+    expect(isCurrentPosTodaySales({ ...known, totalPence: NaN }, 'a', new Date('2026-12-03T20:59:59Z'))).toBe(false);
+    expect(posTodaySalesCacheKey('a')).not.toBe(posTodaySalesCacheKey('b'));
   });
 });

@@ -5,6 +5,8 @@ import { usePathname } from 'next/navigation';
 import { useEffect, useLayoutEffect, useState } from 'react';
 import type { AppRole } from '@/lib/navigation-config';
 import { getRenderedBottomTabsForRole } from '@/lib/navigation/mobile-menu-config';
+import { getPosNavigationBlockMessage, shouldBlockOfflinePosNavigation, OFFLINE_POS_NAVIGATION_MESSAGE } from '@/lib/navigation/offline-pos-navigation';
+import { useToast } from '@/components/ToastProvider';
 
 /**
  * Custom DOM event used by the BottomTabBar's "More" tab to open the
@@ -142,6 +144,7 @@ function TabIcon({ name }: { name: TabIconName }) {
 export default function BottomTabBar({ userRole }: { userRole: AppRole }) {
   const pathname = usePathname() ?? '';
   const [menuOpen, setMenuOpen] = useState(false);
+  const { toast } = useToast();
 
   const isPosRoute = pathname === '/pos' || pathname.startsWith('/pos/');
 
@@ -209,6 +212,17 @@ export default function BottomTabBar({ userRole }: { userRole: AppRole }) {
                 <Link
                   href={tab.href!}
                   prefetch={tab.href === '/pos' ? true : undefined}
+                  onClick={(event) => {
+                    const phone = window.matchMedia('(max-width: 767px)').matches;
+                    if (isPosRoute && phone && active) { event.preventDefault(); return; }
+                    const cartGuard = isPosRoute && phone
+                      ? getPosNavigationBlockMessage(document.querySelector('[data-pos-navigation-guard]')?.getAttribute('data-pos-navigation-guard'))
+                      : null;
+                    if (cartGuard || shouldBlockOfflinePosNavigation({ pathname, href: tab.href!, online: navigator.onLine, phone })) {
+                      event.preventDefault();
+                      toast(cartGuard ?? OFFLINE_POS_NAVIGATION_MESSAGE, 'info');
+                    }
+                  }}
                   aria-current={active ? 'page' : undefined}
                   className={`${common} ${stateClasses}`}
                 >

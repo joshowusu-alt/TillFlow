@@ -9,7 +9,7 @@ describe('getMobileSyncStatus', () => {
     expect(getMobileSyncStatus({ online: true, deadLetterCount: 1, pendingCount: 2 }).label).toBe(
       '1 sale rejected',
     );
-    expect(getMobileSyncStatus({ online: false, pendingCount: 3 }).label).toBe('Offline');
+    expect(getMobileSyncStatus({ online: false, pendingCount: 3 }).label).toBe('Offline · 3 pending');
     expect(getMobileSyncStatus({ online: true, syncing: true, pendingCount: 2 }).label).toBe('Syncing…');
     expect(getMobileSyncStatus({ online: true, pendingCount: 2 }).label).toBe('2 waiting to sync');
     expect(getMobileSyncStatus({ online: true }).label).toBe('Sync ready');

@@ -16,6 +16,9 @@ export async function getNavTodaySales() {
   ]);
 
   return {
+    businessId: business.id,
+    dayKey: summary.todayScope.fromInputValue,
+    timeZone: summary.timeZone,
     totalPence: summary.todayRevenuePence,
     txCount: summary.todayTransactionCount,
     currency: business.currency,

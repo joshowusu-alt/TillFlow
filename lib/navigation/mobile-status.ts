@@ -37,7 +37,7 @@ export function getMobileSyncStatus(input: MobileSyncStatusInput): MobileSyncSta
     };
   }
   if (!input.online) {
-    return { key: 'offline', label: 'Offline' };
+    return { key: 'offline', label: pendingCount > 0 ? `Offline · ${pendingCount} pending` : 'Offline' };
   }
   if (input.syncing) {
     return { key: 'syncing', label: 'Syncing…' };

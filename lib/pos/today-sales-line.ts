@@ -12,37 +12,34 @@ export function formatPosTodaySalesLine(txCount: number, totalPence: number, cur
   return `${count} ${word} · ${formatMoney(Math.max(0, totalPence), currency)} sales today`;
 }
 
-export function combineTodaySales(
-  known: { txCount: number; totalPence: number },
-  pending: { txCount: number; totalPence: number },
-): { txCount: number; totalPence: number } {
-  return {
-    txCount: known.txCount + pending.txCount,
-    totalPence: known.totalPence + pending.totalPence,
-  };
-}
-
-export function pendingSalesContribution(
-  sales: Array<{
-    payments?: Array<{ amountPence: number }>;
-    lines?: Array<{ lineSubtotalPence?: number }>;
-  }>,
-): { txCount: number; totalPence: number } {
-  return {
-    txCount: sales.length,
-    totalPence: sales.reduce((sum, sale) => sum + pendingSaleTotalPence(sale), 0),
-  };
-}
-
 export function posTodaySalesCacheKey(businessId: string): string {
-  return `pos.todaySales.${businessId}`;
+  return `pos.todaySales.v2.${businessId}`;
 }
 
-function pendingSaleTotalPence(sale: {
-  payments?: Array<{ amountPence: number }>;
-  lines?: Array<{ lineSubtotalPence?: number }>;
-}): number {
-  const paid = (sale.payments ?? []).reduce((sum, payment) => sum + (payment.amountPence || 0), 0);
-  if (paid > 0) return paid;
-  return (sale.lines ?? []).reduce((sum, line) => sum + (line.lineSubtotalPence || 0), 0);
+export type PosTodaySalesSnapshot = {
+  businessId: string;
+  dayKey: string;
+  timeZone: string;
+  txCount: number;
+  totalPence: number;
+  currency: string;
+};
+
+/** Old-day, corrupt and other-business cached figures must never be labelled today. */
+export function isCurrentPosTodaySales(value: unknown, businessId: string, now = new Date()): value is PosTodaySalesSnapshot {
+  if (!value || typeof value !== 'object') return false;
+  const snapshot = value as Partial<PosTodaySalesSnapshot>;
+  if (snapshot.businessId !== businessId || typeof snapshot.timeZone !== 'string' ||
+      typeof snapshot.dayKey !== 'string' || typeof snapshot.currency !== 'string' ||
+      !Number.isSafeInteger(snapshot.txCount) || !Number.isSafeInteger(snapshot.totalPence) ||
+      (snapshot.txCount ?? -1) < 0) return false;
+  try {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: snapshot.timeZone, year: 'numeric', month: '2-digit', day: '2-digit',
+    }).formatToParts(now);
+    const part = (type: string) => parts.find(p => p.type === type)?.value;
+    return snapshot.dayKey === `${part('year')}-${part('month')}-${part('day')}`;
+  } catch {
+    return false;
+  }
 }

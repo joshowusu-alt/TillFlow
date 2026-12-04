@@ -1876,6 +1876,7 @@ export default function PosClient({
       data-pos-mobile-phase="2"
       data-pos-cart={cartFilled ? 'filled' : 'empty'}
       data-pos-till-open={tillReady ? 'true' : 'false'}
+      data-pos-navigation-guard={isCompletingSale || ambiguousFailure ? 'unresolved-sale' : useServerCatalogue && cartFilled ? 'paged-cart' : undefined}
       data-selected-till-id={tillId}
       data-selected-shift-id={boundShiftId || undefined}
     >

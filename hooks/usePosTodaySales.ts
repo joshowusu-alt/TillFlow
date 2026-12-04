@@ -2,97 +2,80 @@
 
 import { useEffect, useState } from 'react';
 import { getNavTodaySales } from '@/app/actions/nav-kpis';
-import { getPendingSales } from '@/lib/offline';
 import { NAV_KPI_REFRESH_EVENT } from '@/lib/navigation/nav-kpi-events';
 import {
-  combineTodaySales,
-  pendingSalesContribution,
+  isCurrentPosTodaySales,
   posTodaySalesCacheKey,
+  type PosTodaySalesSnapshot,
 } from '@/lib/pos/today-sales-line';
 
-type TodaySales = { txCount: number; totalPence: number; currency: string };
-
-function readCache(businessId: string, fallbackCurrency: string): TodaySales | null {
-  if (typeof window === 'undefined') return null;
-  try {
-    const raw = window.localStorage.getItem(posTodaySalesCacheKey(businessId));
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<TodaySales>;
-    if (typeof parsed.txCount !== 'number' || typeof parsed.totalPence !== 'number') return null;
-    return {
-      txCount: parsed.txCount,
-      totalPence: parsed.totalPence,
-      currency: typeof parsed.currency === 'string' ? parsed.currency : fallbackCurrency,
-    };
-  } catch {
-    return null;
-  }
-}
-
-function writeCache(businessId: string, value: TodaySales) {
-  try {
-    window.localStorage.setItem(posTodaySalesCacheKey(businessId), JSON.stringify(value));
-  } catch {
-    // Private mode or a full cache must not block the till.
-  }
-}
+type KnownSales = { snapshot: PosTodaySalesSnapshot; cached: boolean };
 
 /**
- * Business-wide today sales for the cashier/manager POS line.
- * Uses the last successful server total, then adds unsynced offline sales.
+ * Only show server-confirmed totals. A pending retry may already be in the
+ * server total (lost response), so never add the queue to recognised sales.
+ * The separate sync status continues to count pending sales.
  */
-export function usePosTodaySales(businessId: string, currency: string, enabled: boolean): TodaySales | null {
-  const [known, setKnown] = useState<TodaySales | null>(() => (enabled ? readCache(businessId, currency) : null));
-  const [pending, setPending] = useState({ txCount: 0, totalPence: 0 });
+export function usePosTodaySales(businessId: string, _currency: string, enabled: boolean): (PosTodaySalesSnapshot & { cached: boolean }) | null {
+  const [known, setKnown] = useState<KnownSales | null>(null);
+  const [now, setNow] = useState(() => new Date());
 
   useEffect(() => {
-    if (!enabled) return undefined;
+    setKnown(null);
+    if (!enabled) return;
     let mounted = true;
+    let request = 0;
+    const key = posTodaySalesCacheKey(businessId);
+    try {
+      const raw = window.localStorage.getItem(key);
+      const cached: unknown = raw ? JSON.parse(raw) : null;
+      if (isCurrentPosTodaySales(cached, businessId)) setKnown({ snapshot: cached, cached: true });
+    } catch { /* Private mode or corrupt cache: keep the till usable. */ }
 
-    const refreshKnown = async () => {
-      if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+    const refresh = async () => {
+      setNow(new Date());
+      const id = ++request;
+      if (!navigator.onLine) {
+        setKnown(current => current ? { ...current, cached: true } : null);
+        return;
+      }
       try {
         const fresh = await getNavTodaySales();
-        if (!mounted) return;
-        const next = { txCount: fresh.txCount, totalPence: fresh.totalPence, currency: fresh.currency };
-        setKnown(next);
-        writeCache(businessId, next);
+        if (!mounted || id !== request || !isCurrentPosTodaySales(fresh, businessId)) return;
+        const snapshot: PosTodaySalesSnapshot = {
+          businessId: fresh.businessId, dayKey: fresh.dayKey, timeZone: fresh.timeZone,
+          currency: fresh.currency, txCount: fresh.txCount, totalPence: fresh.totalPence,
+        };
+        setNow(new Date());
+        setKnown({ snapshot, cached: false });
+        try { window.localStorage.setItem(key, JSON.stringify(snapshot)); } catch { /* optional cache */ }
       } catch {
-        // Keep the last known figure.
+        if (mounted && id === request) setKnown(current => current ? { ...current, cached: true } : null);
       }
     };
-
-    const refreshPending = async () => {
-      try {
-        const queued = await getPendingSales(businessId);
-        if (!mounted) return;
-        setPending(pendingSalesContribution(queued.filter((sale) => sale.status === 'pending' && !sale.synced)));
-      } catch {
-        if (mounted) setPending({ txCount: 0, totalPence: 0 });
-      }
+    const onRefresh = () => { void refresh(); };
+    const onSyncState = (event: Event) => {
+      if ((event as CustomEvent<{ syncing?: boolean }>).detail?.syncing === false) void refresh();
     };
-
-    void refreshKnown();
-    void refreshPending();
-
-    const onSale = () => {
-      void refreshKnown();
-      void refreshPending();
-    };
-    window.addEventListener('online', onSale);
-    window.addEventListener('pos:offline-sale-queued', onSale);
-    window.addEventListener(NAV_KPI_REFRESH_EVENT, onSale);
+    void refresh();
+    // Tick the local date guard without repeatedly loading business-wide reports.
+    const interval = window.setInterval(() => setNow(new Date()), 30_000);
+    window.addEventListener('online', onRefresh);
+    window.addEventListener('offline', onRefresh);
+    window.addEventListener('focus', onRefresh);
+    window.addEventListener(NAV_KPI_REFRESH_EVENT, onRefresh);
+    window.addEventListener('tillflow:sync-state', onSyncState);
     return () => {
       mounted = false;
-      window.removeEventListener('online', onSale);
-      window.removeEventListener('pos:offline-sale-queued', onSale);
-      window.removeEventListener(NAV_KPI_REFRESH_EVENT, onSale);
+      window.clearInterval(interval);
+      window.removeEventListener('online', onRefresh);
+      window.removeEventListener('offline', onRefresh);
+      window.removeEventListener('focus', onRefresh);
+      window.removeEventListener(NAV_KPI_REFRESH_EVENT, onRefresh);
+      window.removeEventListener('tillflow:sync-state', onSyncState);
     };
-  }, [businessId, currency, enabled]);
+  }, [businessId, enabled]);
 
-  if (!enabled || !known) return pending.txCount > 0
-    ? { ...combineTodaySales({ txCount: 0, totalPence: 0 }, pending), currency }
-    : null;
-  const combined = combineTodaySales(known, pending);
-  return { ...combined, currency: known.currency };
+  if (!enabled || !known || !isCurrentPosTodaySales(known.snapshot, businessId, now)) return null;
+  return { ...known.snapshot, cached: known.cached };
 }

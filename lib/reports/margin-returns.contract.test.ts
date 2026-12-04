@@ -47,6 +47,7 @@ describe('margin returns', () => {
     expect(result.state).toBe('INCOMPLETE_COSTS');
     expect(result.unsupportedReturn).toBe(true);
     expect(result.grossProfitPence).toBeNull();
+    expect(result.provisionalGrossProfitPence).toBeNull();
   });
 
   it('does not treat a payment-only refund as a goods return', () => {
