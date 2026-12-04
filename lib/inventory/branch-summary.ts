@@ -8,6 +8,10 @@ export function inventoryNameFilter(search: string, sqlite = isSqliteRuntimeEnv(
   return { contains: search, ...(sqlite ? {} : { mode: 'insensitive' as const }) };
 }
 
+export function inventorySearchFilter(search: string): Prisma.ProductWhereInput {
+  return { OR: [{ name: inventoryNameFilter(search) }, { barcode: search }, { barcodes: { some: { code: search } } }] };
+}
+
 type Product = {
   id: string;
   defaultCostBasePence: number;
@@ -59,7 +63,9 @@ function filteredScope(scope: Scope, filter: InventoryFilter, search: string) {
   // percent/underscore/backslash characters as extra wildcard operators.
   const escaped = search.replace(/[\\%_]/g, char => '\\' + char);
   return Prisma.sql`${scopedProducts(scope)} AND ${predicates(scope)[filter]}
-    ${search ? Prisma.sql`AND LOWER(p."name") LIKE LOWER(${'%' + escaped + '%'}) ESCAPE '\\'` : Prisma.empty}`;
+    ${search ? Prisma.sql`AND (LOWER(p."name") LIKE LOWER(${'%' + escaped + '%'}) ESCAPE '\\'
+      OR p."barcode" = ${search}
+      OR EXISTS (SELECT 1 FROM "ProductBarcode" code WHERE code."productId" = p."id" AND code."businessId" = p."businessId" AND code."code" = ${search}))` : Prisma.empty}`;
 }
 
 export async function countFilteredInventory(db: ReadClient, scope: Scope, filter: InventoryFilter, search: string) {

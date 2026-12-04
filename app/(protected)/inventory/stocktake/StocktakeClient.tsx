@@ -17,6 +17,7 @@ import {
   evaluateSubmittedStocktakeCount,
   stocktakeCountStateLabel,
 } from './stocktake-state';
+import { restoreStocktakeDraft, sameSnapshot, stocktakeDraftKey, type CountSnapshot } from './stocktake-draft';
 
 export interface StocktakeLineDto {
   id: string;
@@ -41,6 +42,7 @@ interface Props {
   currency: string;
   isStale: boolean;
   actorRole: string;
+  actorId: string;
   storeId: string;
 }
 
@@ -76,6 +78,7 @@ export default function StocktakeClient({
   currency,
   isStale,
   actorRole,
+  actorId,
   storeId,
 }: Props) {
   const router = useRouter();
@@ -94,6 +97,40 @@ export default function StocktakeClient({
     }
     return m;
   });
+  const baseline = useRef<CountSnapshot>({ counts, confirmedZero });
+  const draftKey = stocktakeDraftKey(storeId, stocktakeId, actorId);
+  const [draftState, setDraftState] = useState<'loading' | 'ready' | 'conflict' | 'unavailable'>('loading');
+  const [recovered, setRecovered] = useState(false);
+  const finished = useRef(false);
+  const locked = useRef(false);
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem(draftKey);
+      if (raw) {
+        const result = restoreStocktakeDraft(raw, baseline.current);
+        if (result.status === 'conflict') { setDraftState('conflict'); return; }
+        setCounts(result.snapshot.counts);
+        setConfirmedZero(result.snapshot.confirmedZero);
+        setRecovered(true);
+      }
+      setDraftState('ready');
+    } catch { setDraftState('unavailable'); }
+  }, [draftKey]);
+  useEffect(() => {
+    if (draftState !== 'ready' || finished.current) return;
+    try {
+      const snapshot = { counts, confirmedZero };
+      if (sameSnapshot(baseline.current, snapshot)) window.localStorage.removeItem(draftKey);
+      else window.localStorage.setItem(draftKey, JSON.stringify({ baseline: baseline.current, snapshot }));
+    } catch { setDraftState('unavailable'); }
+  }, [counts, confirmedZero, draftKey, draftState]);
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === draftKey) setDraftState('conflict');
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, [draftKey]);
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<'all' | 'uncounted' | 'variance'>('all');
   const [saveMsg, setSaveMsg] = useState('');
@@ -105,6 +142,7 @@ export default function StocktakeClient({
   const [allowPartial, setAllowPartial] = useState(false);
   const [partialReason, setPartialReason] = useState('');
   const [staleAction, setStaleAction] = useState<'warn' | 'resume' | 'review'>(isStale ? 'warn' : 'resume');
+  const canEdit = !finished.current && draftState !== 'loading' && draftState !== 'conflict' && staleAction === 'resume';
   const [activeLineId, setActiveLineId] = useState<string | null>(null);
   const [scanFlash, setScanFlash] = useState<string | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -126,13 +164,15 @@ export default function StocktakeClient({
   }, [initialLines]);
 
   const updateCount = useCallback((lineId: string, value: string) => {
+    if (locked.current || !canEdit) return;
     setCounts((prev) => ({ ...prev, [lineId]: value }));
     if (value !== '0') {
       setConfirmedZero((prev) => ({ ...prev, [lineId]: false }));
     }
-  }, []);
+  }, [canEdit]);
 
   const bumpCount = useCallback((lineId: string, delta: number) => {
+    if (locked.current || !canEdit) return;
     setCounts((prev) => {
       const current = prev[lineId];
       if ((current === '' || current === undefined) && delta < 0) {
@@ -143,9 +183,10 @@ export default function StocktakeClient({
       return { ...prev, [lineId]: String(next) };
     });
     setConfirmedZero((prev) => ({ ...prev, [lineId]: false }));
-  }, []);
+  }, [canEdit]);
 
   const focusLineFromScan = useCallback((code: string) => {
+    if (locked.current || !canEdit) return;
     const trimmed = code.trim();
     if (!trimmed) return;
     const lineId =
@@ -165,7 +206,7 @@ export default function StocktakeClient({
     setSearch(line?.productName ?? trimmed);
     setScanFlash(line ? `Counted +1: ${line.productName}` : 'Counted +1');
     setTimeout(() => setScanFlash(null), 2000);
-  }, [bumpCount, initialLines]);
+  }, [bumpCount, initialLines, canEdit]);
 
   usePosScannerBuffer({
     barcodeRef: searchRef,
@@ -224,7 +265,8 @@ export default function StocktakeClient({
       result = result.filter(
         (l) =>
           l.productName.toLowerCase().includes(q) ||
-          (l.barcode && l.barcode.toLowerCase().includes(q))
+          (l.barcode && l.barcode.toLowerCase().includes(q)) ||
+          l.additionalBarcodes?.some(code => code.toLowerCase().includes(q))
       );
     }
 
@@ -286,19 +328,33 @@ export default function StocktakeClient({
   const activeEvaluated = activeLine ? lineSubmission(activeLine.id) : null;
 
   const handleSave = () => {
+    if (locked.current || !canEdit) return;
+    locked.current = true;
     setError('');
     startTransition(async () => {
+      try {
       const result = await saveStocktakeCountsAction({ stocktakeId, storeId, counts: submittedCounts, clearedLineIds });
       if (result.success) {
+        const submittedById = new Map(submittedCounts.map(line => [line.lineId, line.countedBase]));
+        const saved = { counts: Object.fromEntries(initialLines.map(line => [line.id, submittedById.has(line.id) ? String(submittedById.get(line.id)) : ''])),
+          confirmedZero: Object.fromEntries(initialLines.map(line => [line.id, submittedById.get(line.id) === 0])) };
+        baseline.current = saved;
+        // Retain partial or unconfirmed input locally rather than silently losing it.
+        setCounts(Object.fromEntries(initialLines.map(line => [line.id, submittedById.has(line.id) ? saved.counts[line.id] : counts[line.id]])));
+        setConfirmedZero(Object.fromEntries(initialLines.map(line => [line.id, submittedById.has(line.id) ? saved.confirmedZero[line.id] : confirmedZero[line.id]])));
+        setRecovered(false);
         setSaveMsg(`Saved ${submittedCounts.length} counts`);
         setTimeout(() => setSaveMsg(''), 3000);
       } else {
         setError(result.error);
       }
+      } catch { setError('Could not confirm saved counts. Keep this page open and try Save Progress again.'); }
+      finally { locked.current = false; }
     });
   };
 
   const handleComplete = () => {
+    if (locked.current || !canEdit) return;
     setError('');
     if (stats.uncounted > 0 && !allowPartial) {
       setError('Count every product, or tick authorised partial count and enter a reason. Uncounted lines are not treated as zero.');
@@ -313,7 +369,9 @@ export default function StocktakeClient({
       return;
     }
 
+    locked.current = true;
     startTransition(async () => {
+      try {
       const saveResult = await saveStocktakeCountsAction({ stocktakeId, storeId, counts: submittedCounts, clearedLineIds });
       if (!saveResult.success) {
         setError(saveResult.error);
@@ -329,6 +387,8 @@ export default function StocktakeClient({
         partialReason: partialReason.trim(),
       });
       if (completeResult.success) {
+        finished.current = true;
+        try { window.localStorage.removeItem(draftKey); } catch {}
         const surplus = completeResult.data?.surplusPendingReview ?? 0;
         if (surplus > 0) {
           setSaveMsg(
@@ -340,32 +400,50 @@ export default function StocktakeClient({
       } else {
         setError(completeResult.error);
       }
+      } catch { setError('Could not confirm completion. Reload and check the stocktake status before retrying.'); }
+      finally { locked.current = false; }
     });
   };
 
   const handleCancel = () => {
+    if (locked.current || draftState === 'loading' || draftState === 'conflict') return;
     setError('');
     if (cancelReason.trim().length < 3) {
       setError('Enter a reason before cancelling this stocktake.');
       return;
     }
+    locked.current = true;
     startTransition(async () => {
+      try {
       const result = await cancelStocktakeAction({ stocktakeId, storeId, reason: cancelReason.trim() });
       if (result.success) {
+        finished.current = true;
+        try { window.localStorage.removeItem(draftKey); } catch {}
         router.push(`/inventory/stocktake?storeId=${encodeURIComponent(storeId)}`);
         router.refresh();
       } else {
         setError(result.error);
       }
+      } catch { setError('Could not confirm cancellation. Reload and check the stocktake status.'); }
+      finally { locked.current = false; }
     });
   };
 
-  const countingLocked = isStale && staleAction === 'warn';
+  const countingLocked = (isStale && staleAction === 'warn') || draftState === 'loading' || draftState === 'conflict';
   const reviewOnly = staleAction === 'review';
 
   return (
-    <div className="space-y-4">
-      <div className="card p-4">
+    <fieldset disabled={pending} className="min-w-0 space-y-4">
+      {draftState === 'conflict' ? <div role="alert" className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm">
+        Saved counts or another tab conflict with this device draft. No draft counts have been submitted. Review the latest server counts before continuing.
+        <button type="button" className="btn-secondary mt-2" onClick={() => {
+          if (!window.confirm('Discard the local draft and reload the saved counts?')) return;
+          try { window.localStorage.removeItem(draftKey); window.location.reload(); } catch { setError('Could not discard the local draft.'); }
+        }}>Discard local draft and reload</button>
+      </div> : null}
+      {draftState === 'unavailable' ? <p role="alert" className="rounded-xl bg-amber-50 p-3 text-sm">Device storage unavailable. Save Progress before leaving this page.</p> : null}
+      {recovered ? <p role="status" className="rounded-xl bg-emerald-50 p-3 text-sm">Recovered counts from this device. Save Progress to save them to TillFlow.</p> : null}
+      <div className="card p-4 max-md:sticky max-md:top-[var(--app-header-offset)] max-md:z-20" data-stocktake-progress>
         <div className="mb-2 flex flex-col gap-2 text-sm sm:flex-row sm:items-center sm:justify-between">
           <span className="font-medium">
             {transactionNumber} · {stats.counted}/{stats.total} counted
@@ -388,6 +466,11 @@ export default function StocktakeClient({
             style={{ width: `${stats.total > 0 ? (stats.counted / stats.total) * 100 : 0}%` }}
           />
         </div>
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 lg:hidden">
+          <span className="text-sm">{stats.uncounted} remaining</span>
+          {!countingLocked && !reviewOnly ? <button type="button" className="btn-primary min-h-11 text-sm" onClick={handleSave} disabled={pending}> {pending ? 'Saving…' : 'Save Progress'}</button> : null}
+        </div>
+        {draftState === 'ready' && !sameSnapshot(baseline.current, { counts, confirmedZero }) ? <p className="mt-2 text-xs text-amber-800">Changes on this device — not yet saved to TillFlow.</p> : null}
       </div>
 
       {isStale ? (
@@ -413,7 +496,7 @@ export default function StocktakeClient({
         </div>
       ) : null}
 
-      {countingLocked ? (
+      {isStale && staleAction === 'warn' ? (
         <div className="rounded-2xl border border-black/10 bg-white p-4 text-sm text-black/65">
           Choose Resume to keep counting, Review to inspect counts, or Cancel with a reason.
         </div>
@@ -928,6 +1011,6 @@ export default function StocktakeClient({
       </div>
         </>
       ) : null}
-    </div>
+    </fieldset>
   );
 }

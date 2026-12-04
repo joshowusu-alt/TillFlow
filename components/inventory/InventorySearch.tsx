@@ -5,5 +5,5 @@ import { useMatchMedia } from '@/hooks/useMatchMedia';
 
 export default function InventorySearch() {
   const phone = useMatchMedia('(max-width: 639px)');
-  return <SearchFilter placeholder="Search products…" documentNavigation={!phone} />;
+  return <SearchFilter placeholder="Name or barcode…" documentNavigation={!phone} />;
 }
