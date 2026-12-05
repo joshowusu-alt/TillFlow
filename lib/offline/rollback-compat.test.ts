@@ -132,4 +132,18 @@ describe('dfce423 offline queue rollback compatibility', () => {
     expect(historicalHash).toBe(await hashOfflineSalePayload(sample));
     expect(historicalHash).not.toBe(await hashOfflineSalePayload(food));
   });
+
+  it('proves dfce423 is not a safe fallback for tender-bearing PR #231 queues', async () => {
+    const storage = await import('./storage');
+    const { hashOfflineSalePayload } = await import('./payload-hash');
+    const id = await storage.queueOfflineSale({ ...sample, cashReceivedPence: 6000, changeDuePence: 2500, idempotencyKey: 'durable-attempt' });
+    const raw = structuredClone(stores.get('salesQueue')!.get(id)) as OfflineSale;
+    expect(raw.idempotencyKey).toBe('durable-attempt');
+    expect(raw.payloadHash).toBe(await hashOfflineSalePayload(raw));
+    const historical = oldRead(raw);
+    expect(historical.cashReceivedPence).toBeUndefined();
+    expect(historical.changeDuePence).toBeUndefined();
+    expect(historical.payloadHash).not.toBe(await hashOfflineSalePayload(historical));
+    expect(await storage.getOfflineSale(id, sample.businessId)).toEqual(raw);
+  });
 });

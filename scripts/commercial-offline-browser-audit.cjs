@@ -32,21 +32,24 @@ async function main() {
   const results = [];
   try {
     if (process.env.TILLFLOW_VERIFY_ROLLBACK_READER === '1') {
-      // dfce423 passed native two-version retail, food and cash-review rollback (run 45732452825); both readers must still match its exact source.
+      // dfce423 remains historical evidence only: it predates tender-bearing
+      // queues from PR #231. The rollback target is the independently built
+      // Phase 2A production release, with the same tender-aware readers.
+      // Both source pins AND the two-version financial proof remain mandatory.
       const fallbackRoot = path.resolve(process.env.TILLFLOW_FALLBACK_ROOT || '.pilot-fallback');
-      assert.equal(execFileSync('git', ['rev-parse', 'HEAD'], { cwd: fallbackRoot, encoding: 'utf8' }).trim(), 'dfce423c571c99f98ef2efbe7d8f834bf741047c');
+      assert.equal(execFileSync('git', ['rev-parse', 'HEAD'], { cwd: fallbackRoot, encoding: 'utf8' }).trim(), '6e344ba9835639666ac4c0ec9549993f977fda56');
       const fallback = {
-        'lib/offline/storage.ts': '7a3d1115e3872bf083f67211d67bfc46561a7236222bcc64262ae58ff112b5c3',
-        'lib/offline/capture.ts': 'e4335cffd7d76927183fa0112f4667189e8beb43fb90a385416741348d751781',
-        'lib/offline/payload-hash.ts': 'ba4278654d14cce41ec602e822ccc28cd672656acd119cce3a75c8a5ba083ca7',
-        'lib/offline/sync.ts': 'aa26451e82f0115331dc892ebe785028f3d1f617b4c7dc6c33d2167ae9d1921a',
-        'public/sw.js': '2501ceb3fc4decc256f36b2f7d26b3f71708624df57d421cf5c5b97acb90ea44',
+        'lib/offline/storage.ts': '44251ed240ee6771bebe15a46ed397537e52c6e6cdf9956f60a0df6d390fc761',
+        'lib/offline/capture.ts': '9059ae0ea0cd843f7e9d4b08f4a806389b3788b6cdfe8622afd086a78b254225',
+        'lib/offline/payload-hash.ts': '30b1f642247ddffd17e4ee9266edda179f7c477bb6084930777c4fbd6709b8d1',
+        'lib/offline/sync.ts': '6b94835a08e67fb420a6e52b8b32f8323425d65af4d2de78ddab699b34a81513',
+        'public/sw.js': '3997a29b6af9a4217db0a1be8c8b6c2284c3ff4428619d75532aee770c2ca603',
       };
       for (const [file, expected] of Object.entries(fallback)) {
-        assert.equal(createHash('sha256').update(fs.readFileSync(path.join(fallbackRoot, file))).digest('hex'), expected, `Immutable dfce423 fallback source mismatch: ${file}`);
+        assert.equal(createHash('sha256').update(fs.readFileSync(path.join(fallbackRoot, file))).digest('hex'), expected, `Immutable Phase 2A fallback source mismatch: ${file}`);
         assert.equal(createHash('sha256').update(fs.readFileSync(path.join(root, file))).digest('hex'), expected, `Review rollback reader compatibility after changing ${file}`);
       }
-      results.push('PASS immutable dfce423 fallback and candidate have identical proven v4 storage, capture, hash, sync and service-worker source');
+      results.push('PASS immutable Phase 2A fallback and candidate have identical tender-aware v4 storage, capture, hash, sync and service-worker source');
     }
     browser = await chromium.launch({ headless: true });
     const context = await browser.newContext();
