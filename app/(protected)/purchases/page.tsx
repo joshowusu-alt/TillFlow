@@ -269,7 +269,13 @@ export default async function PurchasesPage(
             ? supplierIssueDef.explanation
             : 'Record purchases and see what you owe.'
         }
-        actions={issueActive ? undefined : showFullPurchase ? <Link className="btn-secondary" href={'/purchases?storeId=' + encodeURIComponent(selectedStoreId)}>Back to purchases</Link> : <Link className="btn-primary" prefetch={false} href={quickPurchase ? QUICK_PURCHASE_HREF : '/purchases?full=1&storeId=' + encodeURIComponent(selectedStoreId) + '#record-purchase-form'}>Record purchase</Link>}
+        actions={issueActive ? undefined : showFullPurchase ? <Link className="btn-secondary" href={'/purchases?storeId=' + encodeURIComponent(selectedStoreId)}>Back to purchases</Link> : quickPurchase ? <Link className="btn-primary" prefetch={false} href={QUICK_PURCHASE_HREF}>Record purchase</Link> : (
+          <form action="/purchases" method="get">
+            <input type="hidden" name="full" value="1" />
+            <input type="hidden" name="storeId" value={selectedStoreId} />
+            <button type="submit" className="btn-primary w-full">Record purchase</button>
+          </form>
+        )}
       />
       <FormError error={searchParams?.error} />
       <form action="/purchases" method="get" className="flex gap-2">

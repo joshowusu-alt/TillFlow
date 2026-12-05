@@ -296,7 +296,10 @@ async function completePaidSale(page) {
 
 async function openPurchaseForm(page) {
   const addLineButton = page.getByRole('button', { name: /^Add line$/i });
-  await page.getByRole('link', { name: /^Record purchase$/i }).click();
+  await Promise.all([
+    page.waitForURL(url => url.pathname === '/purchases' && url.searchParams.get('full') === '1'),
+    page.getByRole('button', { name: /^Record purchase$/i }).click(),
+  ]);
   await addLineButton.waitFor({ state: 'visible', timeout: 10000 });
 }
 

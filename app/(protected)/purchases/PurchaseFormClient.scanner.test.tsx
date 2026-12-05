@@ -8,8 +8,8 @@ vi.mock('@/app/actions/purchases', () => ({ createPurchaseAction: vi.fn() }));
 vi.mock('@/app/actions/products', () => ({ quickCreateProductAction: vi.fn() }));
 vi.mock('@/app/(protected)/pos/components/CameraScanner', () => ({ default: () => null }));
 beforeEach(() => { localStorage.clear(); sessionStorage.clear(); });
-function mount() {
-  return render(<PurchaseFormClient businessId="demo" actorId="owner" storeId="scanner-demo" currency="GHS" vatEnabled={false} suppliers={[]} openTills={[{ tillId: 'a', tillName: 'A', shiftId: 'sa' }, { tillId: 'b', tillName: 'B', shiftId: 'sb' }]} units={[{ id: 'each', name: 'Book' }]} products={['X','Y'].map(id => ({ id, name: `Book A · Publisher ${id}`, barcode: `00123${id}`, additionalBarcodes: [`ALT-${id}`], defaultCostBasePence: 8000, sellingPriceBasePence: 10000, vatRateBps: 0, units: [{ id: 'each', name: 'Book', conversionToBase: 1, isBaseUnit: true }] }))} />);
+function mount(openTills = [{ tillId: 'a', tillName: 'A', shiftId: 'sa' }, { tillId: 'b', tillName: 'B', shiftId: 'sb' }]) {
+  return render(<PurchaseFormClient businessId="demo" actorId="owner" storeId="scanner-demo" currency="GHS" vatEnabled={false} suppliers={[]} openTills={openTills} units={[{ id: 'each', name: 'Book' }]} products={['X','Y'].map(id => ({ id, name: `Book A · Publisher ${id}`, barcode: `00123${id}`, additionalBarcodes: [`ALT-${id}`], defaultCostBasePence: 8000, sellingPriceBasePence: 10000, vatRateBps: 0, units: [{ id: 'each', name: 'Book', conversionToBase: 1, isBaseUnit: true }] }))} />);
 }
 it('physical scanner Enter selects the matching publisher through its alternate code', () => {
   mount();
@@ -93,10 +93,11 @@ it('restores unfinished line inputs and payment status after navigation', () => 
   fireEvent.change(screen.getByLabelText('Payment Status'), { target: { value: 'PART_PAID' } });
   fireEvent.change(document.querySelector('[name="tillId"]')!, { target: { value: 'b' } });
   first.unmount();
-  mount();
+  mount([{ tillId: 'a', tillName: 'A', shiftId: 'sa' }]);
   expect(screen.getByDisplayValue('Book A · Publisher Y')).toBeVisible();
   expect(screen.getByLabelText(/Quantity/)).toHaveValue(7);
   expect(screen.getByLabelText('Cost per Book')).toHaveValue(19.25);
   expect(screen.getByLabelText('Payment Status')).toHaveValue('PART_PAID');
   expect(document.querySelector('[name="tillId"]')).toHaveValue('b');
+  expect(screen.getByRole('option', { name: /Saved till \(closed\)/ })).toBeVisible();
 });

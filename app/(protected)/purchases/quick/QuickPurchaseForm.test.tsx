@@ -40,8 +40,9 @@ it('recovers an unconfirmed purchase and retries using the same operation identi
   await screen.findByText(/Could not confirm the purchase/);
   const original = vi.mocked(saveQuickPurchase).mock.calls.at(-1)![0];
   view.unmount();
-  render(<QuickPurchaseForm {...props} />);
+  render(<QuickPurchaseForm {...props} tills={[]} />);
   expect(screen.getByText('Purchase draft restored on this device.')).toBeVisible();
+  expect(screen.getByText(/saved till is no longer open/)).toBeVisible();
   expect(screen.getByText('1 item · GH₵15.00')).toBeVisible();
   vi.mocked(saveQuickPurchase).mockResolvedValueOnce({ success: true, data: { id: 'invoice', total: 1500, tillUsed: true, cashSource: undefined } });
   fireEvent.click(screen.getByRole('button', { name: 'Save purchase' }));

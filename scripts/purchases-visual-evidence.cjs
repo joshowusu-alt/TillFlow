@@ -45,7 +45,7 @@ async function main() {
         await page.locator('table').getByText('PUR-000099', { exact: false }).waitFor();
         await page.evaluate(() => document.fonts.ready);
         await page.screenshot({ path: `tmp/purchases-visual/${label}-list.png`, fullPage: true, animations: 'disabled' });
-        await page.getByRole(label === 'before' ? 'button' : 'link', { name: 'Record purchase', exact: true }).click();
+        await page.getByRole('button', { name: 'Record purchase', exact: true }).click();
         const form = page.locator('#record-purchase-form');
         await form.getByRole('button', { name: 'Add line', exact: true }).waitFor();
         if (label === 'after') {

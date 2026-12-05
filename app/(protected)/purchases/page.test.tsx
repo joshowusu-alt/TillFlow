@@ -30,7 +30,12 @@ it('keeps retail on the Receive stock form without required documents', async ()
   auth.mockResolvedValue(getContext('RETAIL'));
   catalogue.mockClear();
   const view = render(await PurchasesPage({}));
-  expect(screen.getByRole('link', { name: 'Record purchase' })).toHaveAttribute('href', '/purchases?full=1&storeId=main#record-purchase-form');
+  const button = screen.getByRole('button', { name: 'Record purchase' });
+  const entry = button.closest('form')!;
+  expect(entry).toHaveAttribute('action', '/purchases');
+  expect(entry).toHaveAttribute('method', 'get');
+  expect(Object.fromEntries(new FormData(entry))).toEqual({ full: '1', storeId: 'main' });
+  expect(screen.getAllByRole('button', { name: 'Record purchase' })).toHaveLength(1);
   expect(catalogue).not.toHaveBeenCalled();
   expect(screen.queryByText('Purchase form')).not.toBeInTheDocument();
   view.unmount();

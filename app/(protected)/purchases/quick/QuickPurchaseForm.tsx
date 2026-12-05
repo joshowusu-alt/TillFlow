@@ -153,7 +153,8 @@ export default function QuickPurchaseForm(props: Props) {
   else total += extra;
   const isBusinessCashShort = total > props.businessCashPence;
   const shortfallMessage = quickCashShortfallMessage(props.role);
-  const cashProblem = payment !== 'Cash' ? undefined : props.tills.length
+  const restoredTillUnavailable = Boolean(till && !props.tills.some(option => option.id === till));
+  const cashProblem = payment !== 'Cash' || restoredTillUnavailable ? undefined : props.tills.length
     ? (!till ? { id: 'quick-till', message: 'Choose which till you paid from' } : undefined)
     : !cashSource
       ? { id: 'quick-cash-source', message: 'Choose where the cash came from' }
@@ -229,6 +230,7 @@ export default function QuickPurchaseForm(props: Props) {
     setInvoice('');
     setDueDate('');
     setCashSource('');
+    setTill(props.tills.length === 1 ? props.tills[0].id : '');
     setDiscount('');
     setAdditionalCost('');
     requestKey.current = '';
@@ -371,7 +373,8 @@ export default function QuickPurchaseForm(props: Props) {
         {(['Cash', 'MoMo', 'Pay later'] as const).map(option => <button type="button" key={option} aria-pressed={payment === option}
           className={payment === option ? 'btn-primary justify-center px-1' : 'btn-secondary justify-center px-1'} onClick={() => setPayment(option)}>{option === 'MoMo' ? 'Mobile Money' : option === 'Pay later' ? 'Owing' : option}</button>)}
       </div>
-      {payment === 'Cash' && props.tills.length !== 1 && <div id="quick-till" tabIndex={-1}>
+      {payment === 'Cash' && restoredTillUnavailable && <p role="status" className="rounded-lg bg-amber-50 p-2 text-sm">The saved till is no longer open. Retry with the original till to confirm whether this purchase was recorded.</p>}
+      {payment === 'Cash' && !restoredTillUnavailable && props.tills.length !== 1 && <div id="quick-till" tabIndex={-1}>
         {props.tills.length ? <label>Which till?
           <select className="input text-base" value={till} onChange={event => setTill(event.target.value)}>
             <option value="">Choose till</option>{props.tills.map(option => <option key={option.id} value={option.id}>{option.name}</option>)}

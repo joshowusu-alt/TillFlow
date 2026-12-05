@@ -35,11 +35,11 @@ describe('purchases page polish', () => {
   });
 
   it('record purchase CTA is clearly visible at the top of the page', () => {
-    expect(pageSrc).toContain('>Record purchase</Link>');
+    expect(pageSrc).toContain('>Record purchase</button>');
   });
 
   it('record purchase CTA appears before recent purchases section', () => {
-    const ctaPos = pageSrc.indexOf('>Record purchase</Link>');
+    const ctaPos = pageSrc.indexOf('>Record purchase</button>');
     const historyPos = pageSrc.indexOf('Recent purchases');
     expect(ctaPos).toBeGreaterThanOrEqual(0);
     expect(historyPos).toBeGreaterThanOrEqual(0);
@@ -52,7 +52,8 @@ describe('purchases page polish', () => {
 
   it('CTA navigates to the form on demand without prefetching its catalogue', () => {
     expect(pageSrc).toContain('prefetch={false}');
-    expect(pageSrc).toContain('/purchases?full=1&storeId=');
+    expect(pageSrc).toContain('action="/purchases" method="get"');
+    expect(pageSrc).toContain('name="full" value="1"');
   });
 
   it('CTA uses click only, no touch or pointer handlers', () => {

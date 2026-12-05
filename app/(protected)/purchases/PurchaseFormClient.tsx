@@ -1330,7 +1330,9 @@ export default function PurchaseFormClient({
                 value={selectedTillId}
                 onChange={event => setSelectedTillId(event.target.value)}
               >
-                {openTills.length === 0 ? (
+                {selectedTillId && !openTills.some(till => till.tillId === selectedTillId) ? (
+                  <option value={selectedTillId}>Saved till (closed) — retry to confirm</option>
+                ) : openTills.length === 0 ? (
                   <option value="">No open till — open a till for cash</option>
                 ) : (
                   <>
