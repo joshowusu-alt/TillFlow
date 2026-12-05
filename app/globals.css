@@ -259,6 +259,8 @@ textarea {
 
 @media (max-width: 767px) {
   html[data-keyboard-open] [data-purchase-save-bar] { bottom: var(--keyboard-safe-bottom); }
+  html[data-keyboard-open] [data-money-save-bar] { bottom: var(--keyboard-safe-bottom); }
+  .overlay-shell [data-money-save-bar] { bottom: 0; padding-bottom: max(0.5rem, env(safe-area-inset-bottom)); }
 }
 html:has(.overlay-shell) [data-purchase-save-bar] { display: none !important; }
 

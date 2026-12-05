@@ -18,6 +18,8 @@ import { formatDateTime, formatMoney } from '@/lib/format';
 import { resolveReportDateRange } from '@/lib/reports/date-parsing';
 import { defaultTenantLocalRange } from '@/lib/reports/reporting-clock';
 import { getBusinessStores, resolveStoreSelection } from '@/lib/services/stores';
+import { acknowledgeRiskAlertAction } from '@/app/actions/risk-alerts';
+import SubmitButton from '@/components/SubmitButton';
 
 function severityClass(severity: string) {
   if (severity === 'HIGH') return 'bg-rose-100 text-rose-700';
@@ -82,6 +84,7 @@ export default async function RiskMonitorPage(
       include: {
         store: { select: { name: true } },
         cashierUser: { select: { id: true, name: true } },
+        acknowledgedBy: { select: { name: true } },
       },
       orderBy: { occurredAt: 'desc' },
       take: 500,
@@ -104,6 +107,32 @@ export default async function RiskMonitorPage(
       },
     }),
   ]);
+
+  const acknowledgements = await prisma.auditLog.findMany({
+    where: { businessId: business.id, action: 'RISK_ALERT_ACKNOWLEDGE',
+      entityId: { in: alerts.filter(alert => alert.status === 'ACKNOWLEDGED').map(alert => alert.id) } },
+    select: { entityId: true, reason: true },
+    orderBy: { createdAt: 'desc' },
+  });
+  const acknowledgementReasons = new Map(acknowledgements.map(entry => [entry.entityId, entry.reason]));
+  const renderAcknowledgement = (alert: typeof alerts[number]) => alert.status === 'OPEN' ? (
+    <details className="mt-2">
+      <summary className="cursor-pointer min-h-11 py-3 font-semibold text-primary">Acknowledge</summary>
+      <form action={acknowledgeRiskAlertAction} className="space-y-2">
+        <input type="hidden" name="alertId" value={alert.id} />
+        <label className="label">Reason
+          <input className="input min-h-11 text-base" name="reason" required maxLength={240} />
+        </label>
+        <SubmitButton className="btn-primary min-h-11 w-full" loadingText="Acknowledging…">Confirm acknowledgement</SubmitButton>
+      </form>
+    </details>
+  ) : alert.status === 'ACKNOWLEDGED' ? (
+    <p className="mt-2 text-xs text-muted">
+      Acknowledged by {alert.acknowledgedBy?.name ?? 'Unknown'}
+      {alert.acknowledgedAt ? ` · ${formatDateTime(alert.acknowledgedAt)}` : ''}
+      {acknowledgementReasons.get(alert.id) ? ` · ${acknowledgementReasons.get(alert.id)}` : ''}
+    </p>
+  ) : null;
 
   const byCashier = new Map<
     string,
@@ -262,6 +291,23 @@ export default async function RiskMonitorPage(
         </tbody>
       </ReportTableCard>
 
+      <section className="space-y-3 md:hidden" aria-label="Recent alerts">
+        <h2 className="font-semibold">Recent Alerts</h2>
+        {alerts.map(alert => (
+          <article key={alert.id} className="card space-y-2 p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="font-semibold">{alertTypeLabels[alert.alertType] ?? alert.alertType}</h3>
+              <span className={`rounded-full px-2 py-1 text-xs font-semibold ${severityClass(alert.severity)}`}>{alert.severity}</span>
+            </div>
+            <p className="text-xs text-muted">{formatDateTime(alert.occurredAt)} · {alert.store?.name ?? 'Business'} · {alert.cashierUser?.name ?? 'Unknown'}</p>
+            <p className="text-sm">{alert.summary}</p>
+            <p className="text-xs font-semibold">{alert.status}</p>
+            {renderAcknowledgement(alert)}
+          </article>
+        ))}
+        {!alerts.length && <p className="text-sm text-muted">No alerts found.</p>}
+      </section>
+      <div className="hidden md:block">
       <ReportTableCard title="Recent Alerts" tableClassName="table mt-3 w-full min-w-[64rem] border-separate border-spacing-y-2">
         <thead>
           <tr>
@@ -287,7 +333,7 @@ export default async function RiskMonitorPage(
               <td className="px-3 py-3 text-sm">{alert.cashierUser?.name ?? 'Unknown'}</td>
               <td className="px-3 py-3 text-sm">{alert.store?.name ?? 'N/A'}</td>
               <td className="px-3 py-3 text-xs">{alert.status}</td>
-              <td className="px-3 py-3 text-sm">{alert.summary}</td>
+              <td className="px-3 py-3 text-sm">{alert.summary}{renderAcknowledgement(alert)}</td>
             </tr>
           ))}
           {alerts.length === 0 ? (
@@ -295,6 +341,7 @@ export default async function RiskMonitorPage(
           ) : null}
         </tbody>
       </ReportTableCard>
+      </div>
     </div>
   );
 }
