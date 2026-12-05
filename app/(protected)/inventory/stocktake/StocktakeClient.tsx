@@ -333,7 +333,7 @@ export default function StocktakeClient({
     setError('');
     startTransition(async () => {
       try {
-      const result = await saveStocktakeCountsAction({ stocktakeId, storeId, counts: submittedCounts, clearedLineIds });
+      const result = await saveStocktakeCountsAction({ stocktakeId, storeId, counts: submittedCounts, clearedLineIds, baseline: baseline.current });
       if (result.success) {
         const submittedById = new Map(submittedCounts.map(line => [line.lineId, line.countedBase]));
         const saved = { counts: Object.fromEntries(initialLines.map(line => [line.id, submittedById.has(line.id) ? String(submittedById.get(line.id)) : ''])),
@@ -372,16 +372,22 @@ export default function StocktakeClient({
     locked.current = true;
     startTransition(async () => {
       try {
-      const saveResult = await saveStocktakeCountsAction({ stocktakeId, storeId, counts: submittedCounts, clearedLineIds });
+      const saveResult = await saveStocktakeCountsAction({ stocktakeId, storeId, counts: submittedCounts, clearedLineIds, baseline: baseline.current });
       if (!saveResult.success) {
         setError(saveResult.error);
         return;
       }
 
+      const submittedById = new Map(submittedCounts.map(line => [line.lineId, line.countedBase]));
+      const saved = { counts: Object.fromEntries(initialLines.map(line => [line.id, submittedById.has(line.id) ? String(submittedById.get(line.id)) : ''])),
+        confirmedZero: Object.fromEntries(initialLines.map(line => [line.id, submittedById.get(line.id) === 0])) };
+      baseline.current = saved;
+      setCounts({ ...counts });
       const completeResult = await completeStocktakeAction({
         stocktakeId,
         storeId,
         counts: submittedCounts,
+        baseline: saved,
         reason: varianceReason.trim(),
         allowPartial: stats.uncounted > 0 && allowPartial,
         partialReason: partialReason.trim(),

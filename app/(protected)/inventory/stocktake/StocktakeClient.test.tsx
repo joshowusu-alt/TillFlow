@@ -33,6 +33,17 @@ it('restores an unsaved count after remount and clears the draft only after conf
   fireEvent.click(screen.getAllByRole('button', { name: 'Save Progress' })[0]);
   await waitFor(() => expect(localStorage.getItem(key)).toBeNull());
   expect(save).toHaveBeenLastCalledWith(expect.objectContaining({ stocktakeId: 'count-1', storeId: 'main', counts: [{ lineId: 'a', countedBase: 3, confirmedZero: false }] }));
+  expect(save).toHaveBeenLastCalledWith(expect.objectContaining({ baseline: { counts: { a: '' }, confirmedZero: { a: false } } }));
+});
+
+it('keeps the local draft when the server rejects a stale save', async () => {
+  render(<StocktakeClient {...props} />);
+  fireEvent.change(screen.getAllByRole('spinbutton')[0], { target: { value: '7' } });
+  save.mockResolvedValueOnce({ success: false, error: 'Counts changed on another device. Reload and review the saved counts before continuing.' });
+  fireEvent.click(screen.getAllByRole('button', { name: 'Save Progress' })[0]);
+  await screen.findByText(/Counts changed on another device/);
+  expect(localStorage.getItem(key)).toContain('"a":"7"');
+  expect(screen.getAllByRole('spinbutton')[0]).toHaveValue(7);
 });
 
 it('does not restore or submit stale recovered counts over changed server counts', () => {

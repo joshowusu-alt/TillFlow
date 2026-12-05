@@ -155,6 +155,23 @@ describeConcurrency('stocktake completion idempotency (Postgres)', () => {
     );
   });
 
+  it('rejects stale saves and permits an exact retry without overwriting the winning count', async () => {
+    bindPrismaPostgresUrls(databaseUrl);
+    const { saveStocktakeCountsAction, completeStocktakeAction } = await import('@/app/actions/stocktake');
+    const baseline = { counts: { [lineId]: '6' }, confirmedZero: { [lineId]: false } };
+    const payload = (countedBase: number) => ({ stocktakeId, storeId, baseline, counts: [{ lineId, countedBase }] });
+    const outcomes = await Promise.all([saveStocktakeCountsAction(payload(7)), saveStocktakeCountsAction(payload(8))]);
+    expect(outcomes.filter(row => row.success)).toHaveLength(1);
+    const winner = outcomes[0].success ? 7 : 8;
+    expect((await prisma.stocktakeLine.findUniqueOrThrow({ where: { id: lineId } })).countedBase).toBe(winner);
+    expect(await saveStocktakeCountsAction(payload(winner))).toEqual({ success: true });
+    expect(await saveStocktakeCountsAction({ stocktakeId, storeId, baseline, counts: [], clearedLineIds: [lineId] })).toMatchObject({ success: false, error: expect.stringContaining('another device') });
+    expect(await completeStocktakeAction({ ...payload(6), reason: 'Stale completion' })).toMatchObject({ success: false, error: expect.stringContaining('another device') });
+    expect((await prisma.stocktakeLine.findUniqueOrThrow({ where: { id: lineId } })).countedBase).toBe(winner);
+    // Restore the current count through the same protected save for the posting test.
+    expect(await saveStocktakeCountsAction({ ...payload(6), baseline: { counts: { [lineId]: String(winner) }, confirmedZero: { [lineId]: false } } })).toEqual({ success: true });
+  });
+
   it('posts stock once when two completions race', async () => {
     bindPrismaPostgresUrls(databaseUrl);
     const { completeStocktakeAction } = await import('@/app/actions/stocktake');
@@ -162,6 +179,7 @@ describeConcurrency('stocktake completion idempotency (Postgres)', () => {
       stocktakeId,
       storeId,
       counts: [{ lineId, countedBase: 6 }],
+      baseline: { counts: { [lineId]: '6' }, confirmedZero: { [lineId]: false } },
       reason: 'Shelf count shortfall',
     };
 
@@ -176,6 +194,9 @@ describeConcurrency('stocktake completion idempotency (Postgres)', () => {
 
     const stocktake = await prisma.stocktake.findUniqueOrThrow({ where: { id: stocktakeId } });
     expect(stocktake.status).toBe('COMPLETED');
+    const { saveStocktakeCountsAction, cancelStocktakeAction } = await import('@/app/actions/stocktake');
+    expect(await saveStocktakeCountsAction({ ...payload, counts: [], clearedLineIds: [lineId] })).toMatchObject({ success: false });
+    expect(await cancelStocktakeAction({ stocktakeId, storeId, reason: 'Late cancellation' })).toMatchObject({ success: false });
     const adjustments = await prisma.stockAdjustment.findMany({
       where: { storeId, idempotencyKey: `stocktake:${stocktakeId}:line:${lineId}` },
     });
