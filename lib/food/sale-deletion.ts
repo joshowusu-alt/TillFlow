@@ -19,12 +19,7 @@ export function saleDeletionPreview(sale: {
     payment.method === method && !isPendingMomo(payment) ? total + payment.amountPence : total, 0), currency);
 
   if (method === 'CASH') {
-    const shift = sale.shift;
-    if (sale.tillId && shift?.tillId === sale.tillId && shift.status === 'OPEN' && shift.till.active) {
-      return { mixedTender: false, refund: `${amount} comes off ${shift.till.name}’s cash.` };
-    }
-    const detail = shift?.status === 'CLOSED' ? ' (till already closed)' : '';
-    return { mixedTender: false, refund: `${amount} comes off cash on hand${detail}.` };
+    return { mixedTender: false, refund: `${amount} comes out of your current open shift. Open a shift to refund cash.` };
   }
 
   const label = method === 'MOBILE_MONEY' ? 'MoMo' : method === 'CARD' ? 'card' : 'bank transfer';

@@ -43,6 +43,8 @@ const {
       findUnique: vi.fn(),
       create: vi.fn(),
     },
+    moneyIdempotency: { findUnique: vi.fn(), create: vi.fn() },
+    auditLog: { create: vi.fn() },
     purchaseInvoice: {
       findFirst: vi.fn(),
       update: vi.fn(),
@@ -54,7 +56,7 @@ const {
     user: { findFirst: vi.fn() },
     store: { findFirst: vi.fn() },
     till: { findFirst: vi.fn() },
-    shift: { findFirst: vi.fn() },
+    shift: { findFirst: vi.fn(), findMany: vi.fn() },
     stockMovement: { createMany: vi.fn() },
     salesPayment: { updateMany: vi.fn() },
     journalEntry: { findMany: vi.fn() },
@@ -174,6 +176,7 @@ function setupSuccessfulMocks(invoice = makeInvoice()) {
   prismaMock.store.findFirst.mockResolvedValue({ id: 'store-1' });
   prismaMock.till.findFirst.mockResolvedValue({ id: 'till-1', storeId: 'store-1' });
   prismaMock.shift.findFirst.mockResolvedValue({ id: 'shift-1', tillId: 'till-1' });
+  prismaMock.shift.findMany.mockResolvedValue([{ id: 'shift-1', tillId: 'till-1' }]);
   mockGetOpenShiftForTill.mockResolvedValue({ id: 'shift-1', tillId: 'till-1' });
   mockGetOpenCashShiftForPayment.mockResolvedValue({ id: 'shift-1', tillId: 'till-1' });
   prismaMock.salesReturn.findUnique.mockResolvedValue(null);
@@ -204,6 +207,36 @@ function setupSuccessfulMocks(invoice = makeInvoice()) {
 describe('createSalesReturn', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    prismaMock.moneyIdempotency.findUnique.mockResolvedValue(null);
+  });
+
+  it('replays a committed interactive return without posting twice', async () => {
+    setupSuccessfulMocks();
+    const input = makeInput({ interactiveAudit: { userName: 'Manager', userRole: 'MANAGER' }, confirmTenderChange: true });
+    await createSalesReturn(input);
+    const marker = prismaMock.moneyIdempotency.create.mock.calls[0][0].data;
+    expect(prismaMock.auditLog.create).toHaveBeenCalledOnce();
+    prismaMock.moneyIdempotency.findUnique.mockResolvedValue(marker);
+    prismaMock.salesReturn.findUnique.mockResolvedValue(CREATED_RETURN);
+    expect(await createSalesReturn(input)).toEqual(CREATED_RETURN);
+    expect(prismaMock.salesReturn.create).toHaveBeenCalledOnce();
+    expect(mockPostJournalEntry).toHaveBeenCalledOnce();
+    expect(mockRecordCashDrawerEntryTx).toHaveBeenCalledOnce();
+  });
+
+  it('blocks owner deletion when no current cash shift exists', async () => {
+    setupSuccessfulMocks(makeInvoice({ business: { vatEnabled: false, businessCategory: 'FOOD_DISHES' } }));
+    prismaMock.user.findFirst.mockResolvedValue({ id: 'owner' });
+    prismaMock.shift.findMany.mockResolvedValue([]);
+    await expect(createSalesReturn(makeInput({ type: 'VOID', ownerDelete: true, userId: 'owner', managerApprovedByUserId: 'owner' }))).rejects.toThrow('Open a shift to refund cash');
+    expect(mockPostJournalEntry).not.toHaveBeenCalled();
+    expect(mockRecordCashDrawerEntryTx).not.toHaveBeenCalled();
+  });
+
+  it('rejects an interactive refund tender change without confirmation', async () => {
+    setupSuccessfulMocks();
+    await expect(createSalesReturn(makeInput({ refundMethod: 'TRANSFER', interactiveAudit: { userName: 'Manager', userRole: 'MANAGER' } }))).rejects.toThrow('Confirm the change');
+    expect(mockPostJournalEntry).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -257,10 +290,11 @@ describe('createSalesReturn', () => {
     expect(prismaMock.salesInvoice.update).not.toHaveBeenCalled();
   });
 
-  it.each(['original', 'other', 'none'] as const)('reverses owner-deleted food cash sales with %s drawer', async drawer => {
+  it.each(['original', 'other'] as const)('reverses owner-deleted food cash sales with %s current drawer', async drawer => {
     prismaMock.salesInvoice.findFirst.mockResolvedValue(makeInvoice({ business: { vatEnabled: false, businessCategory: 'FOOD_DISHES' } }));
     mockGetOpenCashShiftForPayment.mockResolvedValue(drawer === 'original' ? { id: 'shift-1', tillId: 'till-1' } : null);
-    prismaMock.shift.findFirst.mockResolvedValue(drawer === 'other' ? { id: 'shift-2', tillId: 'till-2' } : drawer === 'original' ? { id: 'shift-1', tillId: 'till-1' } : null);
+    prismaMock.shift.findMany.mockResolvedValue([drawer === 'other' ? { id: 'shift-2', tillId: 'till-2' } : { id: 'shift-1', tillId: 'till-1' }]);
+    prismaMock.shift.findFirst.mockResolvedValue(drawer === 'other' ? { id: 'shift-2', tillId: 'till-2' } : { id: 'shift-1', tillId: 'till-1' });
     prismaMock.user.findFirst.mockResolvedValue({ id: 'owner' });
     await createSalesReturn({ businessId: 'biz-1', salesInvoiceId: 'inv-1', userId: 'owner',
       managerApprovedByUserId: 'owner', type: 'VOID', reasonCode: 'TEST_SALE', ownerDelete: true });
@@ -268,13 +302,10 @@ describe('createSalesReturn', () => {
     expect(mockPostJournalEntry).toHaveBeenCalledWith(expect.objectContaining({
       lines: expect.arrayContaining([{ accountCode: '1000', creditPence: 5000 }]),
     }));
-    expect(mockGetOpenCashShiftForPayment).toHaveBeenCalledWith(expect.anything(),
-      expect.objectContaining({ shiftId: 'shift-1', tillId: 'till-1' }));
-    if (drawer !== 'original') expect(prismaMock.shift.findFirst).not.toHaveBeenCalled();
-    if (drawer === 'original') expect(mockRecordCashDrawerEntryTx).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
-      tillId: 'till-1', amountPence: -5000,
+    expect(prismaMock.shift.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ userId: 'owner', status: 'OPEN' }) }));
+    expect(mockRecordCashDrawerEntryTx).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      tillId: drawer === 'original' ? 'till-1' : 'till-2', amountPence: -5000,
     }));
-    else expect(mockRecordCashDrawerEntryTx).not.toHaveBeenCalled();
     expect(mockDetectVoidFrequencyRisk).not.toHaveBeenCalled();
     expect(mockUpsertInventoryBalance).toHaveBeenCalled();
   });
@@ -373,15 +404,12 @@ describe('createSalesReturn', () => {
 
   it('fails closed when a cash refund has no open shift', async () => {
     setupSuccessfulMocks();
-    mockGetOpenCashShiftForPayment.mockResolvedValue(null);
+    prismaMock.shift.findMany.mockResolvedValue([]);
 
     await expect(createSalesReturn(makeInput())).rejects.toThrow(
-      'Open shift is required before recording a cash refund.',
+      'Open a shift to refund cash',
     );
-    expect(mockGetOpenCashShiftForPayment).toHaveBeenCalledWith(
-      prismaMock,
-      expect.objectContaining({ tillId: 'till-1' }),
-    );
+    expect(prismaMock.shift.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ status: 'OPEN' }) }));
     expect(mockGetOpenShiftForTill).not.toHaveBeenCalled();
     expect(mockRecordCashDrawerEntryTx).not.toHaveBeenCalled();
   });

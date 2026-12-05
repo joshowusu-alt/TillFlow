@@ -15,6 +15,8 @@ import {
 } from '@/lib/services/cashier-my-sales';
 import { formatBusinessLocalDateKey } from '@/lib/notifications/utils';
 import { MomoPendingQualification } from '@/components/MomoPendingQualification';
+import { salesHistoryFilters, saleMethods, saleStatuses, type SalesHistoryFilters } from '@/lib/services/sales-history-filters';
+import SalesListStateSync from '@/components/SalesListStateSync';
 
 function formatPaymentLabel(method: string) {
   return method.replace(/_/g, ' ');
@@ -22,7 +24,7 @@ function formatPaymentLabel(method: string) {
 
 export default async function MySalesPage(
   props: {
-    searchParams?: Promise<{ page?: string; from?: string; to?: string }>;
+    searchParams?: Promise<SalesHistoryFilters & { page?: string; from?: string; to?: string }>;
   }
 ) {
   const searchParams = await props.searchParams;
@@ -46,13 +48,14 @@ export default async function MySalesPage(
   const fromParam = searchParams?.from ?? '';
   const toParam = searchParams?.to ?? todayIso;
 
-  const where = buildCashierMySalesWhere({
+  const where = { ...buildCashierMySalesWhere({
     businessId: business.id,
     cashierUserId: user.id,
     from: fromParam || undefined,
     to: toParam || undefined,
     timeZone: business.timezone,
-  });
+  }), ...salesHistoryFilters(searchParams), ...(searchParams?.storeId ? { storeId: searchParams.storeId } : {}) };
+  const branches = await prisma.store.findMany({ where: { businessId: business.id }, select: { id: true, name: true } });
 
   const loadSales = (listPage: number) => prisma.salesInvoice.findMany({
     where,
@@ -81,13 +84,20 @@ export default async function MySalesPage(
 
   return (
     <div className="space-y-4 sm:space-y-5">
+      <SalesListStateSync route="/my-sales" q={searchParams?.q ?? ''} page={currentPage} filters={{ from: searchParams?.from, to: searchParams?.to, storeId: searchParams?.storeId, method: searchParams?.method, status: searchParams?.status }} />
       <PageHeader
         title="My Sales"
         subtitle="Sales you recorded on the till. Read-only — ask a manager for returns or changes."
         actions={<RefreshIndicator fetchedAt={new Date().toISOString()} />}
       />
 
-      <details className="details-mobile" open>
+      <nav className="flex flex-wrap gap-2" aria-label="Sales date range">{[['Today',0],['Yesterday',1],['7 days',6]].map(([label,days]) => {
+        const from = new Date(new Date(todayIso + 'T00:00:00Z').getTime() - Number(days) * 86400000).toISOString().slice(0,10);
+        const query = new URLSearchParams({ from, to: label === 'Yesterday' ? from : todayIso });
+        for (const key of ['q','method','status','storeId'] as const) if (searchParams?.[key]) query.set(key, searchParams[key]!);
+        return <a key={label} className="btn-secondary min-h-11" href={`/my-sales?${query}`}>{label}</a>;
+      })}</nav>
+      <details className="details-mobile">
         <summary className="flex items-center justify-between rounded-2xl border border-slate-200/80 bg-white/90 px-4 py-3 shadow-sm">
           <span className="flex items-center gap-2 text-sm font-semibold text-ink">
             <svg className="h-4 w-4 text-muted" fill="none" viewBox="0 0 24 24" strokeWidth={1.8} stroke="currentColor">
@@ -104,6 +114,10 @@ export default async function MySalesPage(
         </summary>
         <div className="mt-2 rounded-2xl border border-slate-200/80 bg-white/90 px-4 py-4 shadow-sm">
           <form method="GET" className="flex flex-wrap items-end gap-3">
+            <label className="label w-full">Find sale<input className="input text-base" name="q" defaultValue={searchParams?.q ?? ''} placeholder="Invoice, customer or amount" /></label>
+            <label className="label">Payment method<select className="input" name="method" defaultValue={searchParams?.method ?? ''}><option value="">All methods</option>{saleMethods.map(method => <option key={method} value={method}>{formatPaymentLabel(method)}</option>)}</select></label>
+            <label className="label">Status<select className="input" name="status" defaultValue={searchParams?.status ?? ''}><option value="">All statuses</option>{saleStatuses.map(status => <option key={status} value={status}>{status.replace('_',' ')}</option>)}</select></label>
+            <label className="label">Branch<select className="input" name="storeId" defaultValue={searchParams?.storeId ?? ''}><option value="">All branches</option>{branches.map(branch => <option key={branch.id} value={branch.id}>{branch.name}</option>)}</select></label>
             <div>
               <label className="label">From</label>
               <input className="input" type="date" name="from" defaultValue={fromParam} />
@@ -223,6 +237,10 @@ export default async function MySalesPage(
           searchParams={{
             from: fromParam || undefined,
             to: toParam || undefined,
+            q: searchParams?.q,
+            method: searchParams?.method,
+            status: searchParams?.status,
+            storeId: searchParams?.storeId,
           }}
         />
       </div>

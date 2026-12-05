@@ -52,9 +52,10 @@ describe('deleteFoodSaleAction', () => {
 
   it.each([['TEST_SALE', 0], ['MISTAKE', 1]] as const)('audits %s and sends the expected alert', async (reason, alerts) => {
     expect(await deleteFoodSaleAction('sale', reason, '')).toMatchObject({ success: true });
-    expect(mocks.audit).toHaveBeenCalledWith(expect.objectContaining({
-      action: 'SALE_VOID', details: expect.objectContaining({ reasonCode: reason }),
+    expect(mocks.reversal).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'VOID', reasonCode: reason, interactiveAudit: expect.objectContaining({ userRole: 'OWNER' }),
     }));
+    expect(mocks.audit).not.toHaveBeenCalled();
     expect(mocks.alert).toHaveBeenCalledTimes(alerts);
   });
 });

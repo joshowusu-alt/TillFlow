@@ -26,6 +26,7 @@ export type MoneyCommandKind =
   | 'PURCHASE_CREATE'
   | 'IMPORT_CHUNK'
   | 'OPENING_STOCK'
+  | 'SALES_RETURN'
   | 'STOCK_CONVERSION';
 
 export type MoneyIdempotencyRow = {

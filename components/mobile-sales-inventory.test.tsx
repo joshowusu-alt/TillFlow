@@ -3,6 +3,11 @@ import { afterEach, expect, it, vi } from 'vitest';
 import SalesPage from '@/app/(protected)/sales/page';
 import InventoryPage from '@/app/(protected)/inventory/page';
 
+const { cashierLookup, salesLookup } = vi.hoisted(() => ({
+  cashierLookup: vi.fn(async (_args: unknown) => [{ id: 'cashier-1', name: 'Demo cashier' }]),
+  salesLookup: vi.fn(async (_args: unknown) => []),
+}));
+
 vi.mock('@/lib/auth', () => {
   const business = { id: 'biz', currency: 'GHS', timezone: 'Africa/Accra' };
   return {
@@ -16,7 +21,8 @@ vi.mock('@/components/SearchFilter', () => ({ default: () => <input type="search
 vi.mock('@/lib/prisma', () => ({
   prisma: {
     $queryRaw: async () => [{ products: 3n, low: 1n, out: 1n, cost: 3n }],
-    salesInvoice: { count: async () => 0, findMany: async () => [] },
+    user: { findMany: cashierLookup },
+    salesInvoice: { count: async () => 0, findMany: salesLookup },
     product: {
       count: async () => 3,
       findMany: async () => [3, 1, 0].map(qty => ({
@@ -39,12 +45,28 @@ it('starts phone filters closed and sets business-local date ranges', async () =
   const nav = within(screen.getByRole('navigation', { name: 'Sales date range' }));
   const ranges = {
     Today: ['2026-11-18', '2026-11-18'], Yesterday: ['2026-11-17', '2026-11-17'],
-    'This week': ['2026-11-16', '2026-11-18'], 'This month': ['2026-11-01', '2026-11-18'], All: ['', ''],
+    '7 days': ['2026-11-12', '2026-11-18'], 'This month': ['2026-11-01', '2026-11-18'], All: ['', ''],
   };
   for (const [label, [from, to]] of Object.entries(ranges)) {
     expect(nav.getByRole('link', { name: label })).toHaveAttribute('href', `/sales?from=${from}&to=${to}`);
   }
   expect(nav.getByRole('link', { name: 'Today' })).toHaveAttribute('aria-current', 'true');
+  expect(within(filters).getByRole('option', { name: 'Demo cashier' })).toHaveValue('cashier-1');
+  expect(cashierLookup).toHaveBeenCalledWith(expect.objectContaining({ where: { businessId: 'biz' } }));
+});
+
+it('preserves selected cashier, payment and status when changing dates', async () => {
+  const { container } = render(await SalesPage({ searchParams: Promise.resolve({ cashierId: 'cashier-1', method: 'CASH', status: 'PAID', q: 'GH₵15.25' }) }));
+  const filters = container.querySelector('details')!;
+  expect(within(filters).getByLabelText('Cashier')).toHaveValue('cashier-1');
+  expect(within(filters).getByLabelText('Payment method')).toHaveValue('CASH');
+  const link = screen.getByRole('link', { name: 'Yesterday' });
+  const query = new URL(link.getAttribute('href')!, 'https://example.invalid').searchParams;
+  expect(Object.fromEntries(query)).toMatchObject({ cashierId: 'cashier-1', method: 'CASH', status: 'PAID', q: 'GH₵15.25' });
+  expect(salesLookup).toHaveBeenLastCalledWith(expect.objectContaining({ where: expect.objectContaining({
+    businessId: 'biz', cashierUserId: 'cashier-1', paymentStatus: 'PAID', payments: { some: { method: 'CASH' } },
+    OR: expect.arrayContaining([{ totalPence: 1525 }]),
+  }) }));
 });
 
 it('puts search before the compact stock tiles and leaves card details closed', async () => {

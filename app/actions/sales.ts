@@ -211,7 +211,7 @@ export async function createSaleAction(formData: FormData): Promise<void> {
         { ...checkoutTimingMetadata, stage: 'revalidate' },
         { thresholdMs: CHECKOUT_ACTION_STAGE_THRESHOLDS_MS.revalidate, operationType: 'action' },
       );
-      redirect(`/receipts/${invoice.id}`);
+      redirect(`/receipts/${invoice.id}?print=1`);
     } catch (error) {
       const message = error instanceof Error ? error.message : '';
       if (message.includes('Insufficient stock') || message.includes('Insufficient stock on hand')) {

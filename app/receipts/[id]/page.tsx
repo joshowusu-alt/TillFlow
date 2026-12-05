@@ -3,6 +3,7 @@ import InlinePaymentForm from '@/components/InlinePaymentForm';
 import { deletedSaleLabel, saleDeletionPreview } from '@/lib/food/sale-deletion';
 import { isFoodBusiness } from '@/lib/food/business';
 import { requireUser } from '@/lib/auth';
+import { receivableDocumentBalance } from '@/lib/reports/receivables-balance';
 import { prisma } from '@/lib/prisma';
 import ReceiptClient from './ReceiptClient';
 import { formatMixedUnit, getPrimaryPackagingUnit } from '@/lib/units';
@@ -10,7 +11,7 @@ import { amountLineVat } from '@/lib/food/amount-vat';
 import { formatMoney } from '@/lib/format';
 import { formatPlateDetail, parsePlateSnapshot } from '@/lib/food/plate';
 
-export default async function ReceiptPage(props: { params: Promise<{ id: string }> }) {
+export default async function ReceiptPage(props: { params: Promise<{ id: string }>; searchParams?: Promise<{ print?: string }> }) {
   const params = await props.params;
   const user = await requireUser();
   const invoice = await prisma.salesInvoice.findFirst({
@@ -144,6 +145,7 @@ export default async function ReceiptPage(props: { params: Promise<{ id: string 
 
   return (
     <ReceiptClient
+      autoPrint={!isReturned && (await props.searchParams)?.print === '1'}
       business={{
         id: invoice.business.id,
         name: invoice.business.name,
@@ -191,7 +193,7 @@ export default async function ReceiptPage(props: { params: Promise<{ id: string 
           <Link className="btn-ghost text-xs" href={`/sales/amend/${invoice.id}`}>Amend</Link>
           {['UNPAID', 'PART_PAID'].includes(invoice.paymentStatus) && (
             <InlinePaymentForm invoiceId={invoice.id}
-              outstandingPence={invoice.totalPence - invoice.payments.reduce((sum, payment) => sum + payment.amountPence, 0)}
+              outstandingPence={receivableDocumentBalance(invoice).balancePence}
               currency={invoice.business.currency} type="customer" returnTo="/sales" />
           )}
         </>

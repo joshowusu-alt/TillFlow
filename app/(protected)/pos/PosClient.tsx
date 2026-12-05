@@ -2324,7 +2324,7 @@ export default function PosClient({
                       <button
                         type="button"
                         className="rounded-lg bg-white/20 px-3 py-1.5 text-xs font-semibold hover:bg-white/30 transition"
-                        onClick={() => window.open(`/receipts/${saleSuccess.receiptId}`, '_blank', 'noopener')}
+                        onClick={() => window.open(`/receipts/${saleSuccess.receiptId}?print=1`, '_blank', 'noopener')}
                       >
                         Print Receipt
                       </button>
@@ -2939,7 +2939,7 @@ export default function PosClient({
                 </button>
               ) : null}
             </div>
-            {lastReceiptId ? <Link href={`/receipts/${lastReceiptId}`} target="_blank" className="hidden min-h-9 items-center justify-center text-xs font-semibold text-accent underline lg:flex">Reprint last receipt</Link> : null}
+            {lastReceiptId ? <Link href={`/receipts/${lastReceiptId}?print=1`} target="_blank" className="hidden min-h-9 items-center justify-center text-xs font-semibold text-accent underline lg:flex">Reprint last receipt</Link> : null}
             </div>
           </div>
           </div>

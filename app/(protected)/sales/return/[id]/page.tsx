@@ -29,7 +29,7 @@ export default async function SalesReturnPage(
       createdAt: true,
       paymentStatus: true,
       totalPence: true,
-      payments: { select: { amountPence: true, status: true } },
+      payments: { select: { amountPence: true, status: true, method: true } },
       customer: { select: { name: true } },
       salesReturn: { select: { id: true } }
     }
@@ -107,6 +107,7 @@ export default async function SalesReturnPage(
           currency={business.currency}
           isVoid={isVoid}
           userRole={user.role}
+          originalMethods={[...new Set(invoice.payments.filter(payment => payment.status === 'CONFIRMED' && payment.amountPence > 0).map(payment => payment.method))]}
         />
       </div>
     </div>
