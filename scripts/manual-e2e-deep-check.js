@@ -1,3 +1,4 @@
+const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 const { chromium } = require('playwright');
@@ -357,35 +358,6 @@ async function submitUnpaidPurchase(page, previousInvoiceId) {
   return id;
 }
 
-async function seedUnpaidExpense() {
-  const owner = await prisma.user.findUnique({
-    where: { email: OWNER_EMAIL },
-    select: { id: true, businessId: true }
-  });
-  if (!owner) return;
-  const store = await prisma.store.findFirst({
-    where: { businessId: owner.businessId },
-    select: { id: true }
-  });
-  const account = await prisma.account.findFirst({
-    where: { businessId: owner.businessId, type: 'EXPENSE' },
-    select: { id: true }
-  });
-  if (!store || !account) return;
-  await prisma.expense.create({
-    data: {
-      businessId: owner.businessId,
-      storeId: store.id,
-      userId: owner.id,
-      accountId: account.id,
-      amountPence: 1234,
-      paymentStatus: 'UNPAID',
-      method: null,
-      notes: 'E2E seeded unpaid expense'
-    }
-  });
-}
-
 async function run() {
   const base = new URL(BASE_URL);
   if (base.protocol !== 'http:' || !['localhost', '127.0.0.1'].includes(base.hostname) || base.username || base.password || process.env.DATABASE_URL !== 'file:./ci-pos-safety.db' || !OWNER_EMAIL || !OWNER_PASSWORD) {
@@ -645,22 +617,41 @@ async function run() {
     // Expense payment (create unpaid expense first)
     step('12/12 Expense payment');
     await page.goto(`${BASE_URL}/expenses`, { waitUntil: 'networkidle' });
-    await page.waitForTimeout(1000);
-    await page.locator('input[name="amount"]').fill('12.34');
-    await page.locator('select[name="paymentStatus"]').selectOption('UNPAID');
-    await page.locator('input[name="vendorName"]').fill('E2E Vendor');
-    await page.getByRole('button', { name: /Record expense/i }).click();
-    await page.waitForTimeout(3000);
+    const expensePanel = page.locator('#record-expense');
+    await expensePanel.locator('summary').filter({ hasText: 'Record expense' }).click();
+    const submitExpense = expensePanel.getByRole('button', { name: 'Record expense', exact: true });
+    assert.ok(await submitExpense.isDisabled());
+    await expensePanel.getByText('Enter an expense amount to save.').waitFor({ state: 'visible' });
+    await expensePanel.locator('input[name="amount"]').fill('12.34');
+    await expensePanel.locator('select[name="paymentStatus"]').selectOption('UNPAID');
+    await expensePanel.locator('summary').filter({ hasText: 'Optional supporting details' }).click();
+    const vendorName = `E2E Vendor ${randomUUID()}`;
+    await expensePanel.locator('input[name="vendorName"]').fill(vendorName);
+    await submitExpense.click();
+    await waitForURLPattern(page, url => url.pathname === '/expenses' && url.searchParams.get('recorded') === '1');
+    const expenseId = new URL(page.url()).searchParams.get('pay');
+    assert.ok(expenseId);
+    const created = await prisma.expense.findUniqueOrThrow({ where: { id: expenseId }, include: { payments: true } });
+    assert.equal(created.vendorName, vendorName);
+    assert.equal(created.amountPence, 1234);
+    assert.equal(created.paymentStatus, 'UNPAID');
+    assert.equal(created.payments.length, 0);
 
-    await page.goto(`${BASE_URL}/payments/expense-payments`, { waitUntil: 'networkidle' });
-    await page.waitForTimeout(1000);
-    if ((await page.locator('tbody tr').count()) === 0) {
-      await seedUnpaidExpense();
-      await page.goto(`${BASE_URL}/payments/expense-payments`, { waitUntil: 'networkidle' });
-      await page.waitForTimeout(1000);
-    }
-    await fillVisiblePaymentForm(page, '0.10');
-    await page.waitForTimeout(3000);
+    await page.locator(`a[href="/payments/expense-payments?expenseId=${expenseId}"]:visible`).click();
+    const paymentForm = page.locator(`[data-expense-id="${expenseId}"]:visible form`);
+    await paymentForm.locator('select[name="method"]').selectOption('TRANSFER');
+    await paymentForm.locator('input[name="amount"]').fill('0.10');
+    await paymentForm.getByRole('button', { name: 'Record payment', exact: true }).click();
+    await waitForURLPattern(page, url => url.searchParams.get('paid') === expenseId);
+    const paymentId = new URL(page.url()).searchParams.get('pay');
+    const updated = await prisma.expense.findUniqueOrThrow({ where: { id: expenseId }, include: { payments: true } });
+    assert.equal(updated.paymentStatus, 'PART_PAID');
+    assert.equal(updated.payments.length, 1);
+    assert.equal(updated.payments[0].id, paymentId);
+    assert.equal(updated.payments[0].amountPence, 10);
+    assert.equal(updated.payments[0].method, 'TRANSFER');
+    assert.equal(await prisma.auditLog.count({ where: { businessId: created.businessId, action: 'EXPENSE_PAYMENT', entityId: paymentId } }), 1);
+    assert.equal(await prisma.journalEntry.count({ where: { businessId: created.businessId, referenceType: 'EXPENSE_PAYMENT', referenceId: paymentId } }), 1);
     report.payments.expensePayment = true;
     step('12/12 Expense payment OK');
 

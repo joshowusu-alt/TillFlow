@@ -12,9 +12,10 @@ vi.mock('@/lib/action-utils', () => ({
   ok: () => ({ success: true }),
 }));
 vi.mock('@/lib/prisma', () => ({ prisma: { $transaction: mocks.transaction } }));
-vi.mock('@/lib/entitlements/live-report', () => ({ guardLiveReport: mocks.scope }));
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
-import { acknowledgeRiskAlertAction } from '@/app/actions/risk-alerts';
+import { acknowledgeRiskAlert } from './acknowledge-risk-alert';
+
+const acknowledgeRiskAlertAction = (data: FormData) => acknowledgeRiskAlert(data, mocks.scope);
 
 function form(reason = 'Reviewed discrepancy') {
   const data = new FormData();
@@ -27,7 +28,7 @@ describe('risk alert acknowledgement', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.context.mockResolvedValue({ businessId: 'business-1', user: { id: 'owner-1', name: 'Owner', role: 'OWNER' } });
-    mocks.scope.mockResolvedValue({ ok: true, branch: { kind: 'stores', storeIds: ['branch-1'] } });
+    mocks.scope.mockResolvedValue(['branch-1']);
     mocks.transaction.mockImplementation(async fn => fn(mocks));
     mocks.riskAlert.findFirst.mockResolvedValue({ id: 'alert-1', status: 'OPEN', storeId: 'branch-1' });
     mocks.riskAlert.updateMany.mockResolvedValue({ count: 1 });
@@ -56,6 +57,11 @@ describe('risk alert acknowledgement', () => {
   it('does not enter the transaction if the role guard refuses the actor', async () => {
     mocks.context.mockRejectedValueOnce(new Error('Not authorised'));
     await expect(acknowledgeRiskAlertAction(form())).rejects.toThrow('Not authorised');
+    expect(mocks.transaction).not.toHaveBeenCalled();
+  });
+  it('refuses a denied report scope before opening a transaction', async () => {
+    mocks.scope.mockResolvedValueOnce(null);
+    await acknowledgeRiskAlertAction(form());
     expect(mocks.transaction).not.toHaveBeenCalled();
   });
   it('does not swallow an audit failure', async () => {

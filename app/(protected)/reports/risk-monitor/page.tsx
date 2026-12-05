@@ -10,7 +10,7 @@ import ReportTableCard, { ReportTableEmptyRow } from '@/components/reports/Repor
 import { prisma } from '@/lib/prisma';
 import { ReportReadOnlyBanner } from '@/components/reports/ReportSurfaceDenial';
 import { addCalendarDays } from '@/lib/entitlements/range';
-import { openLiveReport } from '@/lib/entitlements/live-report';
+import { guardLiveReport, openLiveReport } from '@/lib/entitlements/live-report';
 import { formatBusinessLocalDateKey } from '@/lib/notifications/utils';
 import AdvancedModeNotice from '@/components/AdvancedModeNotice';
 import { getFeatures } from '@/lib/features';
@@ -18,8 +18,16 @@ import { formatDateTime, formatMoney } from '@/lib/format';
 import { resolveReportDateRange } from '@/lib/reports/date-parsing';
 import { defaultTenantLocalRange } from '@/lib/reports/reporting-clock';
 import { getBusinessStores, resolveStoreSelection } from '@/lib/services/stores';
-import { acknowledgeRiskAlertAction } from '@/app/actions/risk-alerts';
+import { acknowledgeRiskAlert } from '@/lib/reports/acknowledge-risk-alert';
 import SubmitButton from '@/components/SubmitButton';
+
+async function acknowledgeRiskAlertAction(formData: FormData) {
+  'use server';
+  await acknowledgeRiskAlert(formData, async () => {
+    const scope = await guardLiveReport({ surfaceId: 'risk_monitor', action: 'VIEW' });
+    return scope.ok && !scope.readOnly && scope.branch.kind === 'stores' ? scope.branch.storeIds : null;
+  });
+}
 
 function severityClass(severity: string) {
   if (severity === 'HIGH') return 'bg-rose-100 text-rose-700';
@@ -115,7 +123,7 @@ export default async function RiskMonitorPage(
     orderBy: { createdAt: 'desc' },
   });
   const acknowledgementReasons = new Map(acknowledgements.map(entry => [entry.entityId, entry.reason]));
-  const renderAcknowledgement = (alert: typeof alerts[number]) => alert.status === 'OPEN' ? (
+  const renderAcknowledgement = (alert: typeof alerts[number]) => alert.status === 'OPEN' && !opened.readOnly ? (
     <details className="mt-2">
       <summary className="cursor-pointer min-h-11 py-3 font-semibold text-primary">Acknowledge</summary>
       <form action={acknowledgeRiskAlertAction} className="space-y-2">

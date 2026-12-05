@@ -66,6 +66,7 @@ vi.mock('@/lib/prisma', () => ({
   prisma: {
     business: { findUnique: businessFindUniqueMock },
     shift: { findMany: shiftFindManyMock, count: shiftCountMock },
+    auditLog: { findMany: vi.fn(async () => []) },
     riskAlert: { findMany: riskAlertFindManyMock, create: vi.fn() },
     salesInvoice: { findMany: salesInvoiceFindManyMock },
     stockMovement: { count: stockMovementCountMock, findMany: vi.fn(async () => []) },

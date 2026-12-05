@@ -2,6 +2,8 @@
 
 import { recordExpensePayment } from '@/lib/services/expensePayments';
 import { CASH_EXPENSE_SHIFT_REQUIRED_MSG } from '@/lib/services/expenses';
+import { revalidateTag } from 'next/cache';
+import { revalidateOwnerDashboardCache } from '@/lib/reports/cache-revalidation';
 import { redirect } from 'next/navigation';
 import { formString, formPence, formOptionalString } from '@/lib/form-helpers';
 import { requireSelectedStoreContext, formAction, type ActionResult } from '@/lib/action-utils';
@@ -55,6 +57,8 @@ export async function recordExpensePaymentAction(formData: FormData): Promise<vo
       fundingOwnerId: formString(formData, 'fundingOwnerId'),
     });
 
+    revalidateTag('reports');
+    revalidateOwnerDashboardCache();
     // `paid` retires this expense's key; `pay` changes on every payment so the next
     // equal amount on this page is a new intention.
     redirect(paymentIntentRedirect('/payments/expense-payments', expenseId, payment.id, idempotencyKey));

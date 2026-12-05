@@ -96,7 +96,11 @@ describe('Phase B: cache revalidation and dashboard performance hardening', () =
     expect(purchaseActionsSrc).toContain('await createPurchase({');
     expect(purchaseActionsSrc).toContain('await prisma.$transaction');
     expect(purchaseActionsSrc.match(/revalidateOwnerDashboardCache\(\);/g)?.length ?? 0).toBeGreaterThanOrEqual(3);
-    expect(expenseActionsSrc.match(/revalidateOwnerDashboardCache\(\);/g)).toHaveLength(2);
+    const [create, remove] = expenseActionsSrc.split('export async function deleteExpenseAction');
+    expect(create).toMatch(/await createExpense\([\s\S]*revalidateOwnerDashboardCache\(\)/);
+    expect(remove).toContain("return err('Expense deletion is unavailable");
+    expect(remove).not.toContain('revalidateOwnerDashboardCache()');
+    expect(read('app/actions/expense-payments.ts')).toMatch(/await recordExpensePayment\([\s\S]*revalidateOwnerDashboardCache\(\)/);
   });
 
   it('stock, shift, return, product, and mobile money writes revalidate owner dashboard', () => {
