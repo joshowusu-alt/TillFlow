@@ -1,6 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
+import { isRedirectError } from 'next/dist/client/components/redirect-error';
 import FormError from '@/components/FormError';
 import SubmitButton from '@/components/SubmitButton';
 import StableIdempotencyKeyInput from '@/components/StableIdempotencyKeyInput';
@@ -49,6 +50,7 @@ export default function ExpenseForm({
   actorRole: string;
   actorId: string;
 }) {
+  const [submitError, setSubmitError] = useState<string>();
   const [amount, setAmount] = useState('');
   const [paymentStatus, setPaymentStatus] = useState<'PAID' | 'PART_PAID' | 'UNPAID'>('PAID');
   const [amountPaid, setAmountPaid] = useState('');
@@ -81,14 +83,32 @@ export default function ExpenseForm({
     return 'Enter the amount paid so far. Remaining is calculated for you.';
   }, [paymentStatus]);
 
+  async function saveExpense(data: FormData) {
+    setSubmitError(undefined);
+    let result;
+    try {
+      result = await createExpenseAction(data);
+    } catch (error) {
+      // Let Next handle authentication and branch-selection redirects.
+      if (isRedirectError(error)) throw error;
+      setSubmitError('The response was interrupted. Check status before retrying with the same details.');
+      return;
+    }
+    if (!result.success) {
+      window.location.assign(`/expenses?error=${encodeURIComponent(result.error)}`);
+      return;
+    }
+    window.location.assign(result.data.redirectTo);
+  }
+
   return (
-    <form action={createExpenseAction} className="grid gap-4 md:grid-cols-4" encType="multipart/form-data">
+    <form action={saveExpense} onReset={event => event.preventDefault()} className="grid gap-4 md:grid-cols-4" encType="multipart/form-data">
       <StableIdempotencyKeyInput scope={`expense-create:${businessId}`} rotate={recorded} draftOwner={`${actorId}:${storeId}`} />
       <input type="hidden" name="storeId" value={storeId} />
       <input type="hidden" name="useSimple" value={detailedCategories ? 'false' : 'true'} />
       {sourceAdjustmentId ? <input type="hidden" name="sourceAdjustmentId" value={sourceAdjustmentId} /> : null}
       <div className="md:col-span-4">
-        <FormError error={error} />
+        <FormError error={submitError ?? error} />
       </div>
 
       {isInventoryLoss && <div className="md:col-span-4 rounded-xl border border-amber-100 bg-amber-50/80 px-3 py-2 text-xs text-amber-900">

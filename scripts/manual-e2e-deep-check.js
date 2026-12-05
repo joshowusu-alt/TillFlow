@@ -619,6 +619,10 @@ async function run() {
     await page.goto(`${BASE_URL}/expenses`, { waitUntil: 'networkidle' });
     const expensePanel = page.locator('#record-expense');
     await expensePanel.locator('summary').filter({ hasText: 'Record expense' }).click();
+    // The desktop trigger must open. At phone width, the confirmed save must
+    // render the specific expense's payment link as well as update the URL.
+    const expenseViewport = page.viewportSize();
+    await page.setViewportSize({ width: 390, height: 844 });
     const submitExpense = expensePanel.getByRole('button', { name: 'Record expense', exact: true });
     assert.ok(await submitExpense.isDisabled());
     await expensePanel.getByText('Enter an expense amount to save.').waitFor({ state: 'visible' });
@@ -652,6 +656,7 @@ async function run() {
     assert.equal(updated.payments[0].method, 'TRANSFER');
     assert.equal(await prisma.auditLog.count({ where: { businessId: created.businessId, action: 'EXPENSE_PAYMENT', entityId: paymentId } }), 1);
     assert.equal(await prisma.journalEntry.count({ where: { businessId: created.businessId, referenceType: 'EXPENSE_PAYMENT', referenceId: paymentId } }), 1);
+    await page.setViewportSize(expenseViewport);
     report.payments.expensePayment = true;
     step('12/12 Expense payment OK');
 

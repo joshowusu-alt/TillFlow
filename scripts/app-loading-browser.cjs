@@ -29,17 +29,21 @@ async function main() {
     await page.waitForURL(url => !url.pathname.startsWith('/login'));
     await page.locator('#main-content h1').first().waitFor({ timeout: 30_000 });
     const destinations = [
-      { group: null, href: '/home', setupHref: '/onboarding' },
+      { group: null, href: '/reports' },
       { group: 'Stock', href: '/products' },
       { group: 'Stock', href: '/inventory' },
       { group: 'Stock', href: '/purchases' },
       { group: 'Money', href: '/payments/customer-receipts' },
       { group: 'Money', href: '/payments/supplier-payments' },
       { group: 'People', href: '/customers' },
-      { group: null, href: '/reports' },
       { group: 'Admin', href: '/settings' },
+      { group: null, href: '/home', setupHref: '/onboarding' },
     ];
     for (const route of destinations) {
+      // A fresh owner can already be on /onboarding, the final destination of Home.
+      // Start each click elsewhere so the old heading cannot satisfy the navigation check.
+      const startingPath = new URL(page.url()).pathname;
+      assert(startingPath !== route.href && startingPath !== route.setupHref, `Already on destination for ${route.href}`);
       if (route.group) {
         const trigger = page.getByRole('button', { name: route.group, exact: true });
         await trigger.click();

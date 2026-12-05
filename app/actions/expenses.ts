@@ -3,7 +3,6 @@
 import { prisma } from '@/lib/prisma';
 import { createExpense, CASH_EXPENSE_SHIFT_REQUIRED_MSG } from '@/lib/services/expenses';
 import { ACCOUNT_CODES } from '@/lib/accounting';
-import { redirect } from 'next/navigation';
 import { revalidateTag } from 'next/cache';
 import { formString, formOptionalString, formPence, formDate } from '@/lib/form-helpers';
 import { requireSelectedStoreContext, withBusinessContext, formAction, safeAction, ok, err, type ActionResult } from '@/lib/action-utils';
@@ -14,8 +13,8 @@ import { saveExpenseAttachment, type AttachmentResult } from '@/lib/services/sto
 import { revalidateOwnerDashboardCache } from '@/lib/reports/cache-revalidation';
 import type { PurchaseCashSource } from '@/lib/services/purchase-funding';
 
-export async function createExpenseAction(formData: FormData): Promise<void> {
-  return formAction(async () => {
+export async function createExpenseAction(formData: FormData): Promise<ActionResult<{ redirectTo: string }>> {
+  return safeAction(async () => {
     const requestedStoreId = formString(formData, 'storeId');
     const { user, businessId, storeId } = await requireSelectedStoreContext(
       ['MANAGER', 'OWNER'],
@@ -113,8 +112,8 @@ export async function createExpenseAction(formData: FormData): Promise<void> {
 
     revalidateTag('reports');
     revalidateOwnerDashboardCache();
-    redirect(`/expenses?recorded=1&pay=${encodeURIComponent(created.id)}&op=${encodeURIComponent(idempotencyKey)}`);
-  }, '/expenses');
+    return ok({ redirectTo: `/expenses?recorded=1&pay=${encodeURIComponent(created.id)}&op=${encodeURIComponent(idempotencyKey)}` });
+  });
 }
 
 export async function deleteExpenseAction(_formData: FormData): Promise<void> {
