@@ -53,7 +53,7 @@ export default function InlinePaymentForm({ invoiceId, outstandingPence, currenc
       <StableIdempotencyKeyInput
         scope={type === 'customer' ? `customer-receipt:${invoiceId}` : `supplier-payment:${invoiceId}`}
       />
-      <select name="paymentMethod" className="input py-1 text-xs w-20" defaultValue="CASH">
+      <select name="paymentMethod" className="input min-h-11 text-base w-full sm:w-32" defaultValue="CASH">
         <option value="CASH">Cash</option>
         <option value="CARD">Card</option>
         <option value="MOBILE_MONEY">MoMo</option>
@@ -65,16 +65,16 @@ export default function InlinePaymentForm({ invoiceId, outstandingPence, currenc
         step="0.01"
         min="0.01"
         defaultValue={outstanding}
-        className="input py-1 text-xs w-20"
+        className="input min-h-11 text-base w-full sm:w-32"
         placeholder="Amt"
         aria-label={`Amount (${currency})`}
       />
       <button
         type="submit"
         disabled={submitting}
-        className="btn-primary py-1 px-2 text-xs"
+        className="btn-primary min-h-11 px-3 text-sm"
       >
-        {submitting ? '…' : 'Confirm'}
+        {submitting ? 'Saving payment…' : 'Confirm'}
       </button>
       <button
         type="button"

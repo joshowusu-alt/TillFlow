@@ -36,7 +36,7 @@ describe('Sale Complete printing', () => {
   });
 
   it('offers one fallback and desktop retry only after failure, then clears it after success', async () => {
-    render(<ReceiptClient {...props} />);
+    render(<ReceiptClient {...props} autoPrint />);
     await screen.findByText(/Direct print unavailable/);
     expect(screen.getByRole('link', { name: 'Settings' })).toHaveAttribute('href', '/settings#printing');
     expect(screen.queryByText(/Direct print enabled|QZ Tray is not running/)).toBeNull();
@@ -62,6 +62,6 @@ describe('Sale Complete printing', () => {
       expect(elements.length, label).toBeGreaterThan(0);
     }
     expect(ensureQzConnection).not.toHaveBeenCalled();
-    expect(window.print).toHaveBeenCalledTimes(1);
+    expect(window.print).not.toHaveBeenCalled();
   });
 });

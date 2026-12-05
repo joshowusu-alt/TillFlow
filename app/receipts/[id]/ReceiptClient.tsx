@@ -4,7 +4,7 @@ import DeleteFoodSaleButton from '@/components/DeleteFoodSaleButton';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getLastReceiptStorageKey } from '@/lib/business-scope';
 import { formatDateTime, formatMoney } from '@/lib/format';
-import { openCashDrawer, isCashDrawerEnabled } from '@/lib/hardware';
+import { openCashDrawer } from '@/lib/hardware';
 import { buildEscPosReceipt, toHexString } from '@/lib/escpos';
 import { ensureQzConnection, printRawEscPos } from '@/lib/qz';
 import { reportPrintEvent } from '@/lib/print-telemetry';
@@ -66,6 +66,7 @@ type ReceiptClientProps = {
   deletedLabel?: string | null;
   isReturned?: boolean;
   salesListHref?: string;
+  autoPrint?: boolean;
 };
 
 export default function ReceiptClient({
@@ -82,10 +83,52 @@ export default function ReceiptClient({
   deletedLabel,
   isReturned = false,
   salesListHref = '/sales',
+  autoPrint = false,
 }: ReceiptClientProps) {
   const [directStatus, setDirectStatus] = useState<'idle' | 'printing' | 'failed' | 'success'>('idle');
   const [desktopDirect, setDesktopDirect] = useState(false);
+  const [shareMessage, setShareMessage] = useState('');
   const didPrintRef = useRef(false);
+  const shareReceipt = async () => {
+    setShareMessage('');
+    const content = document.querySelector('.receipt-content')?.textContent ?? '';
+    const text = (document.querySelector('.receipt-content') as HTMLElement | null)?.innerText || content;
+    try {
+      if (!navigator.share) {
+        setShareMessage('Use Print Receipt to save a PDF or send the WhatsApp text below.');
+        return;
+      }
+      // Generate an image of the receipt text, not the surrounding application.
+      const canvas = document.createElement('canvas');
+      const ctx = canvas.getContext('2d');
+      if (ctx && navigator.canShare) {
+        ctx.font = '22px sans-serif';
+        const rows: string[] = [];
+        for (const line of text.split('\n')) {
+          let row = '';
+          for (const word of line.split(/\s+/)) {
+            if (row && ctx.measureText(row + ' ' + word).width > 720) { rows.push(row); row = word; }
+            else row += (row ? ' ' : '') + word;
+          }
+          rows.push(row);
+        }
+        if (rows.length <= 300) {
+          canvas.width = 800; canvas.height = Math.max(120, rows.length * 30 + 64);
+          ctx.fillStyle = 'white'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+          ctx.fillStyle = 'black'; ctx.font = '22px sans-serif';
+          rows.forEach((row, index) => ctx.fillText(row, 32, 45 + index * 30, 736));
+          const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/png'));
+          if (blob) {
+            const file = new File([blob], 'TillFlow-receipt.png', { type: 'image/png' });
+            if (navigator.canShare({ files: [file] })) { await navigator.share({ files: [file] }); return; }
+          }
+        }
+      }
+      await navigator.share({ title: 'TillFlow receipt', text });
+    } catch (error) {
+      if (!(error instanceof Error && error.name === 'AbortError')) setShareMessage('Sharing unavailable. Use Print Receipt or WhatsApp text.');
+    }
+  };
   const template = business.receiptTemplate ?? 'THERMAL_80';
   const printMode = business.printMode ?? 'DIRECT_ESC_POS';
   const cashPaid = payments
@@ -162,13 +205,10 @@ export default function ReceiptClient({
   }, [business, cashier, customer, invoice, lines, payments, store, template]);
 
   useEffect(() => {
-    if (typeof window !== 'undefined') {
+    if (typeof window !== 'undefined' && autoPrint) {
       window.localStorage.setItem(lastReceiptStorageKey, invoice.id);
-      if (cashPaid > 0 && isCashDrawerEnabled({ businessId: business.id })) {
-        openCashDrawer().catch(() => null);
-      }
     }
-  }, [business.id, cashPaid, invoice.id, lastReceiptStorageKey]);
+  }, [business.id, cashPaid, invoice.id, lastReceiptStorageKey, autoPrint]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -176,6 +216,13 @@ export default function ReceiptClient({
     didPrintRef.current = true;
     const desktop = supportsDesktopDirectPrint(navigator, window.matchMedia?.('(hover: none) and (pointer: coarse)').matches);
     setDesktopDirect(desktop);
+    if (!autoPrint) return;
+    // A checkout can request printing once; a reload/history view should not.
+    const url = new URL(window.location.href);
+    if (url.searchParams.get('print') === '1') {
+      url.searchParams.delete('print');
+      window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
+    }
 
     if (printMode === 'BROWSER_DIALOG') {
       window.print();
@@ -192,7 +239,7 @@ export default function ReceiptClient({
     }
 
     void handleDirectPrint();
-  }, [handleDirectPrint, printMode]);
+  }, [handleDirectPrint, printMode, autoPrint]);
 
   return (
     <div
@@ -223,6 +270,9 @@ export default function ReceiptClient({
           </div>
         </div>
         <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+          {!isReturned && <a className="btn-secondary min-h-11" href={salesListHref}>Back to Sales</a>}
+          <button type="button" className="btn-secondary min-h-11" onClick={() => void shareReceipt()}>Share receipt</button>
+          {shareMessage && <p role="status" className="text-sm">{shareMessage}</p>}
           {!isReturned && (
             <a href="/pos" className="btn-primary text-xs">
               New Sale
@@ -251,13 +301,14 @@ export default function ReceiptClient({
             <p role="status" className="text-xs text-slate-600">Direct print unavailable – tap Print Receipt. Set up direct printing in <a href="/settings#printing" className="underline font-semibold">Settings</a>.</p>
           )}
           </div>
-          <button
+          {desktopDirect && <button
             type="button"
-            className="btn-ghost text-xs"
+            className="btn-ghost text-xs hidden md:inline-flex"
             onClick={() => openCashDrawer().catch(() => null)}
           >
             Open Drawer
-          </button>
+          </button>}
+          {desktopDirect && printMode === 'DIRECT_ESC_POS' && directStatus !== 'failed' && <button type="button" className="btn-secondary min-h-11" onClick={() => void handleDirectPrint()} disabled={directStatus === 'printing'}>{directStatus === 'printing' ? 'Printing…' : 'Direct Print'}</button>}
           {desktopDirect && printMode === 'DIRECT_ESC_POS' && directStatus === 'failed' ? (
             <button
               type="button"
@@ -273,6 +324,7 @@ export default function ReceiptClient({
       </div>
 
       <div className="receipt-content text-black font-normal">
+      {isReturned && <p className="text-center font-bold text-sm">{deletedLabel ?? 'RETURNED / VOIDED — not a valid sale'}</p>}
       <div className="text-center">
         <div className="text-[10px] font-bold uppercase tracking-[0.34em]">
           Sales Receipt
@@ -478,11 +530,12 @@ export default function ReceiptClient({
         </div>
       ) : null}
 
-      {customer?.phone ? (
+      {(
         <div className="no-print mt-4">
           <a
-            href={`https://wa.me/${customer.phone.replace(/[^0-9+]/g, '')}?text=${encodeURIComponent(
+            href={`https://wa.me/${customer?.phone?.replace(/[^0-9]/g, '') ?? ''}?text=${encodeURIComponent(
               `Receipt from ${business.name}\n` +
+                (isReturned ? 'RETURNED / VOIDED — not a valid sale\n' : '') +
                 `Date: ${formatDateTime(new Date(invoice.createdAt))}\n` +
                 `Total: ${formatMoney(invoice.totalPence, business.currency)}\n` +
                 `Receipt ${receiptReference}\n\n` +
@@ -504,7 +557,7 @@ export default function ReceiptClient({
             Send via WhatsApp
           </a>
         </div>
-      ) : null}
+      )}
 
       <div className="mt-6 text-center text-xs">Thank you for shopping with us.</div>
       </div>

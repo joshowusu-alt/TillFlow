@@ -16,6 +16,8 @@ import { formatBusinessLocalDateKey, resolveBusinessTimeZone } from '@/lib/notif
 import { localDateInstant } from '@/lib/reports/reporting-clock';
 import { MomoPendingQualification } from '@/components/MomoPendingQualification';
 import { receivableDocumentBalance } from '@/lib/reports/receivables-balance';
+import { salesHistoryFilters, saleMethods, saleStatuses, type SalesHistoryFilters } from '@/lib/services/sales-history-filters';
+import SalesListStateSync from '@/components/SalesListStateSync';
 
 const paymentLabels: Record<string, string> = { CASH: 'Cash', MOBILE_MONEY: 'MoMo', CARD: 'Card', TRANSFER: 'Transfer' };
 const statusLabels: Record<string, string> = { PAID: 'Paid', PART_PAID: 'Part paid', UNPAID: 'Unpaid' };
@@ -27,7 +29,7 @@ function quickDates(today: string) {
   return [
     { label: 'Today', from: today, to: today },
     { label: 'Yesterday', from: yesterday, to: yesterday },
-    { label: 'This week', from: daysAgo((date.getUTCDay() + 6) % 7), to: today },
+    { label: '7 days', from: daysAgo(6), to: today },
     { label: 'This month', from: today.slice(0, 7) + '-01', to: today },
     { label: 'All', from: '', to: '' },
   ];
@@ -35,7 +37,7 @@ function quickDates(today: string) {
 
 export default async function SalesPage(
   props: {
-    searchParams?: Promise<{ q?: string; page?: string; storeId?: string; from?: string; to?: string }>;
+    searchParams?: Promise<SalesHistoryFilters & { page?: string; from?: string; to?: string }>;
   }
 ) {
   const searchParams = await props.searchParams;
@@ -57,6 +59,8 @@ export default async function SalesPage(
   const toParam   = searchParams?.to   ?? todayIso;
   const { stores, selectedStoreId: rawStoreId } = await getBusinessStores(business.id, searchParams?.storeId);
   const selectedStoreId = rawStoreId ?? 'ALL';
+  const cashiers = await prisma.user.findMany({ where: { businessId: business.id }, select: { id: true, name: true }, orderBy: { name: 'asc' } });
+  const cashierId = cashiers.some(person => person.id === searchParams?.cashierId) ? searchParams!.cashierId : undefined;
 
   // Build date range filter
   const dateFilter: { gte?: Date; lt?: Date } = {};
@@ -68,7 +72,8 @@ export default async function SalesPage(
   const where = {
     businessId: business.id,
     ...(selectedStoreId === 'ALL' ? {} : { storeId: selectedStoreId }),
-    ...(q ? { customer: { name: { contains: q, mode: 'insensitive' as const } } } : {}),
+    ...salesHistoryFilters(searchParams),
+    ...(cashierId ? { cashierUserId: cashierId } : {}),
     ...(Object.keys(dateFilter).length > 0 ? { createdAt: dateFilter } : {}),
   };
 
@@ -145,9 +150,12 @@ export default async function SalesPage(
               <input className="input" type="date" id={prefix + "-to"} name="to" defaultValue={toParam} />
             </div>
             <div className="col-span-2">
-              <label className="label" htmlFor={prefix + "-q"}>Customer</label>
-              <input className="input" id={prefix + "-q"} name="q" defaultValue={q} placeholder="Search by customer..." />
+              <label className="label" htmlFor={prefix + "-q"}>Find sale</label>
+              <input className="input text-base" id={prefix + "-q"} name="q" defaultValue={q} placeholder="Invoice, customer or amount" />
             </div>
+            <label className="label">Payment method<select className="input" name="method" defaultValue={searchParams?.method ?? ''}><option value="">All methods</option>{saleMethods.map(method => <option key={method} value={method}>{paymentLabels[method]}</option>)}</select></label>
+            <label className="label">Status<select className="input" name="status" defaultValue={searchParams?.status ?? ''}><option value="">All statuses</option>{saleStatuses.map(status => <option key={status} value={status}>{statusLabels[status] ?? status}</option>)}</select></label>
+            <label className="label col-span-2">Cashier<select className="input" name="cashierId" defaultValue={cashierId ?? ''}><option value="">All cashiers</option>{cashiers.map(person => <option key={person.id} value={person.id}>{person.name}</option>)}</select></label>
             <button className="btn-secondary col-span-2" type="submit">
               Apply
             </button>
@@ -162,6 +170,7 @@ export default async function SalesPage(
 
   return (
     <div className="space-y-4 sm:space-y-5">
+      <SalesListStateSync route="/sales" q={q} page={currentPage} filters={{ from: searchParams?.from, to: searchParams?.to, storeId: searchParams?.storeId, method: searchParams?.method, status: searchParams?.status, cashierId }} />
       <PageHeader
         title="Sales"
         compact
@@ -181,6 +190,9 @@ export default async function SalesPage(
           const query = new URLSearchParams({ from, to });
           if (q) query.set('q', q);
           if (selectedStoreId !== 'ALL') query.set('storeId', selectedStoreId);
+          if (searchParams?.method) query.set('method', searchParams.method);
+          if (searchParams?.status) query.set('status', searchParams.status);
+          if (cashierId) query.set('cashierId', cashierId);
           return <a key={label} href={`/sales?${query}`} aria-current={label === activePreset?.label ? 'true' : undefined}
             className={`inline-flex min-h-11 shrink-0 items-center rounded-full border px-2 text-xs font-semibold sm:px-3 sm:text-sm ${label === activePreset?.label ? 'border-accent bg-accent text-white' : 'border-slate-200 bg-white text-ink'}`}>{label}</a>;
         })}
@@ -375,6 +387,9 @@ export default async function SalesPage(
             storeId: selectedStoreId === 'ALL' ? undefined : selectedStoreId,
             from: fromParam || undefined,
             to: toParam || undefined,
+            method: searchParams?.method,
+            status: searchParams?.status,
+            cashierId,
           }}
         />
       </div>

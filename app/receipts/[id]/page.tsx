@@ -11,7 +11,7 @@ import { amountLineVat } from '@/lib/food/amount-vat';
 import { formatMoney } from '@/lib/format';
 import { formatPlateDetail, parsePlateSnapshot } from '@/lib/food/plate';
 
-export default async function ReceiptPage(props: { params: Promise<{ id: string }> }) {
+export default async function ReceiptPage(props: { params: Promise<{ id: string }>; searchParams?: Promise<{ print?: string }> }) {
   const params = await props.params;
   const user = await requireUser();
   const invoice = await prisma.salesInvoice.findFirst({
@@ -145,6 +145,7 @@ export default async function ReceiptPage(props: { params: Promise<{ id: string 
 
   return (
     <ReceiptClient
+      autoPrint={!isReturned && (await props.searchParams)?.print === '1'}
       business={{
         id: invoice.business.id,
         name: invoice.business.name,
