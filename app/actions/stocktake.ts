@@ -22,8 +22,21 @@ import {
   submittedCountsFromPayload,
   type SubmittedStocktakeCount,
 } from '@/app/(protected)/inventory/stocktake/stocktake-state';
+import { sameSnapshot, type CountSnapshot } from '@/app/(protected)/inventory/stocktake/stocktake-draft';
 
 const STOCKTAKE_SURPLUS_PENDING_REVIEW = 'SURPLUS_PENDING_REVIEW';
+const COUNT_CONFLICT = 'Counts changed on another device. Reload and review the saved counts before continuing.';
+
+function savedSnapshot(lines: { id: string; countState: string | null; countedAt: Date | null; countedBase: number; adjusted: boolean }[]): CountSnapshot {
+  const counts: Record<string, string> = {};
+  const confirmedZero: Record<string, boolean> = {};
+  for (const line of lines) {
+    const counted = resolveStocktakeLineState({ ...line, stocktakeStatus: 'IN_PROGRESS' }) !== 'UNCOUNTED';
+    counts[line.id] = counted ? String(line.countedBase) : '';
+    confirmedZero[line.id] = counted && line.countedBase === 0;
+  }
+  return { counts, confirmedZero };
+}
 
 function scopedStocktakeWhere(stocktakeId: string, businessId: string, storeId: string) {
   return {
@@ -140,6 +153,7 @@ export async function saveStocktakeCountsAction(data: {
   storeId: string;
   counts: SubmittedStocktakeCount[];
   clearedLineIds?: string[];
+  baseline: CountSnapshot;
 }): Promise<ActionResult> {
   return safeAction(async () => {
     const { user, businessId, storeId } = await requireSelectedStoreContext(
@@ -149,9 +163,15 @@ export async function saveStocktakeCountsAction(data: {
     const plan = await assertGrowthStocktake(businessId);
     if (!plan.allowed) return { success: false, error: plan.error };
 
-    const stocktake = await prisma.stocktake.findFirst({
+    return prisma.$transaction(async tx => {
+    const claimed = await tx.stocktake.updateMany({
+      where: { ...scopedStocktakeWhere(data.stocktakeId, businessId, storeId), status: 'IN_PROGRESS' },
+      data: { status: 'IN_PROGRESS' },
+    });
+    if (claimed.count !== 1) return err('Stocktake not found or already completed.');
+    const stocktake = await tx.stocktake.findFirst({
       where: scopedStocktakeWhere(data.stocktakeId, businessId, storeId),
-      select: { status: true, storeId: true, lines: { select: { id: true, expectedBase: true } } },
+      select: { status: true, storeId: true, lines: true },
     });
     if (!stocktake || stocktake.status !== 'IN_PROGRESS') {
       return { success: false, error: 'Stocktake not found or already completed.' };
@@ -164,17 +184,30 @@ export async function saveStocktakeCountsAction(data: {
       (lineId) => expectedById.has(lineId) && !submittedIds.has(lineId),
     );
 
+    const current = savedSnapshot(stocktake.lines);
+    if (!data.baseline || !sameSnapshot(data.baseline, current)) {
+      // A response may be lost after a successful save. Treat an exact replay
+      // as success without writing or overwriting any newer count.
+      const desired = { counts: { ...data.baseline?.counts }, confirmedZero: { ...data.baseline?.confirmedZero } };
+      for (const count of submitted) {
+        desired.counts[count.lineId] = String(count.countedBase);
+        desired.confirmedZero[count.lineId] = count.countedBase === 0;
+      }
+      for (const id of clearedLineIds) { desired.counts[id] = ''; desired.confirmedZero[id] = false; }
+      return data.baseline && sameSnapshot(desired, current) ? { success: true } : err(COUNT_CONFLICT);
+    }
+
     const writes = [
       ...submitted
-        .filter((c) => expectedById.has(c.lineId))
+        .filter((c) => expectedById.has(c.lineId) && current.counts[c.lineId] !== String(c.countedBase))
         .map((c) =>
-          prisma.stocktakeLine.update({
+          tx.stocktakeLine.update({
             where: { id: c.lineId },
             data: countedLineWrite(c.countedBase, expectedById.get(c.lineId) ?? 0, user.id),
           }),
         ),
-      ...clearedLineIds.map((lineId) =>
-        prisma.stocktakeLine.update({
+      ...clearedLineIds.filter(lineId => current.counts[lineId] !== '').map((lineId) =>
+        tx.stocktakeLine.update({
           where: { id: lineId },
           data: {
             countedBase: 0,
@@ -187,10 +220,11 @@ export async function saveStocktakeCountsAction(data: {
       ),
     ];
     if (writes.length > 0) {
-      await prisma.$transaction(writes);
+      await Promise.all(writes);
     }
 
     return { success: true };
+    }, { timeout: 30000, maxWait: 5000 });
   });
 }
 
@@ -204,6 +238,7 @@ export async function completeStocktakeAction(data: {
   stocktakeId: string;
   storeId: string;
   counts: SubmittedStocktakeCount[];
+  baseline: CountSnapshot;
   reason?: string;
   allowPartial?: boolean;
   partialReason?: string;
@@ -216,7 +251,13 @@ export async function completeStocktakeAction(data: {
     const plan = await assertGrowthStocktake(businessId);
     if (!plan.allowed) return { success: false, error: plan.error };
 
-    const stocktake = await prisma.stocktake.findFirst({
+    const outcome = await prisma.$transaction(async tx => {
+    const claimed = await tx.stocktake.updateMany({
+      where: { ...scopedStocktakeWhere(data.stocktakeId, businessId, storeId), status: 'IN_PROGRESS' },
+      data: { status: 'IN_PROGRESS' },
+    });
+    if (claimed.count !== 1) return err('Stocktake not found or already completed.');
+    const stocktake = await tx.stocktake.findFirst({
       where: scopedStocktakeWhere(data.stocktakeId, businessId, storeId),
       include: {
         lines: {
@@ -236,12 +277,13 @@ export async function completeStocktakeAction(data: {
       },
     });
     if (!stocktake || stocktake.status !== 'IN_PROGRESS') {
-      return { success: false, error: 'Stocktake not found or already completed.' };
+      return err('Stocktake not found or already completed.');
     }
+    if (!data.baseline || !sameSnapshot(data.baseline, savedSnapshot(stocktake.lines))) return err(COUNT_CONFLICT);
 
     const alreadyPosted = stocktake.lines.some((line) => line.adjusted);
     if (alreadyPosted && stocktake.status !== 'IN_PROGRESS') {
-      return { success: false, error: 'This stocktake has already been posted.' };
+      return err('This stocktake has already been posted.');
     }
 
     const submitted = submittedCountsFromPayload(data.counts);
@@ -262,7 +304,7 @@ export async function completeStocktakeAction(data: {
         partialReason: data.partialReason ?? data.reason,
       });
     } catch (error) {
-      return { success: false, error: error instanceof Error ? error.message : 'Cannot complete stocktake.' };
+      return err(error instanceof Error ? error.message : 'Cannot complete stocktake.');
     }
 
     const countedLines = stocktake.lines
@@ -293,20 +335,13 @@ export async function completeStocktakeAction(data: {
     }
 
     if (shortfallCount > 0 && !isInventoryDecreasePhase1Enabled()) {
-      return {
-        success: false,
-        error:
-          'Stocktake shortfalls require inventory decrease Phase 1. Surplus counts can be saved only after Phase 1 is enabled for shortfall posting, or clear shortfall lines first.',
-      };
+      return err('Stocktake shortfalls require inventory decrease Phase 1. Surplus counts can be saved only after Phase 1 is enabled for shortfall posting, or clear shortfall lines first.');
     }
 
     const reasonText = (data.reason ?? '').trim();
     const partialReason = (data.partialReason ?? '').trim();
     if ((shortfallCount > 0 || surplusCount > 0) && reasonText.length < 3) {
-      return {
-        success: false,
-        error: 'Enter a reason for the variance before completing this stocktake.',
-      };
+      return err('Enter a reason for the variance before completing this stocktake.');
     }
 
     // Carry the readable source document on every posted adjustment so the adjustments
@@ -321,8 +356,7 @@ export async function completeStocktakeAction(data: {
     let surplusPendingReview = 0;
     const affectedProductIds = new Set<string>();
 
-    await prisma.$transaction(
-      async (tx) => {
+    {
         for (const { line, countedBase, variance } of countedLines) {
           if (line.adjusted || line.reviewStatus === STOCKTAKE_SURPLUS_PENDING_REVIEW) continue;
           if (resolveStocktakeLineState({
@@ -417,9 +451,11 @@ export async function completeStocktakeAction(data: {
             notes: notesParts.join('\n') || stocktake.notes,
           },
         });
-      },
-      { timeout: 30000, maxWait: 5000 },
-    );
+    }
+    return { success: true as const, stocktake, shortfallsAdjusted, surplusPendingReview, affectedProductIds, reasonText, partialReason };
+    }, { timeout: 30000, maxWait: 5000 });
+    if (!outcome.success) return outcome;
+    const { stocktake, shortfallsAdjusted, surplusPendingReview, affectedProductIds, reasonText, partialReason } = outcome;
 
     audit({
       businessId,
@@ -488,10 +524,11 @@ export async function cancelStocktakeAction(data: {
     }
 
     await prisma.$transaction(async (tx) => {
-      await tx.stocktake.update({
-        where: { id: data.stocktakeId },
+      const cancelled = await tx.stocktake.updateMany({
+        where: { ...scopedStocktakeWhere(data.stocktakeId, businessId, storeId), status: 'IN_PROGRESS' },
         data: { status: 'CANCELLED', notes: `Cancelled: ${reason.slice(0, 500)}` },
       });
+      if (cancelled.count !== 1) throw new Error('Stocktake not found or already completed.');
       await tx.auditLog.create({
         data: {
           businessId,

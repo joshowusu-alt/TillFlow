@@ -280,7 +280,7 @@ textarea {
   html[data-text-entry-active]:not([data-route-pos]) .mobile-bottom-tab-bar { display: none; }
   [data-mobile-inventory] [aria-label="Branch stock filters"] { margin-block: 0; }
   [data-mobile-inventory]:has(input[type="search"]:focus) [aria-label="Branch stock filters"] { display: none; }
-  [data-mobile-inventory]:has(input[type="search"]:focus) [data-inventory-actions] { display: none; }
+  html[data-keyboard-open] [data-mobile-inventory] [data-inventory-actions] { display: none; }
 }
 
 .app-shell-root {
@@ -654,6 +654,8 @@ html[data-pos-checkout-open] [data-pos-today-sales] {
     display: none !important;
   }
 }
+
+html[data-keyboard-open] [data-stocktake-progress] { position: static; }
 
 .status-badge-pending {
   display: inline-flex;

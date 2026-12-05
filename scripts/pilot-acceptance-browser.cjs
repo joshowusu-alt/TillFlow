@@ -129,7 +129,7 @@ async function main() {
           for (const [route, placeholder, name] of [
             ['/suppliers', 'Search suppliers…', fixture.supplier.name],
             ['/customers', 'Search customers by name...', fixture.customer.name],
-            ['/inventory', 'Search products…', fixture.products[0].name],
+            ['/inventory', 'Name or barcode…', fixture.products[0].name],
           ]) {
             await page.goto(route);
             await page.getByPlaceholder(placeholder, { exact: true }).fill(name);

@@ -3,7 +3,7 @@ import { dishSettingsHref, isFoodBusiness } from '@/lib/food/business';
 import PageHeader from '@/components/PageHeader';
 import RefreshIndicator from '@/components/RefreshIndicator';
 import InventorySearch from '@/components/inventory/InventorySearch';
-import { readBranchInventorySummary, countFilteredInventory, readFilteredInventoryPage, inventoryNameFilter, type InventoryFilter } from '@/lib/inventory/branch-summary';
+import { readBranchInventorySummary, countFilteredInventory, readFilteredInventoryPage, inventorySearchFilter, type InventoryFilter } from '@/lib/inventory/branch-summary';
 import Pagination from '@/components/Pagination';
 import { prisma } from '@/lib/prisma';
 import { requireBusinessAndOptionalStore } from '@/lib/auth';
@@ -14,6 +14,7 @@ import { formatMixedUnit, getPrimaryPackagingUnit } from '@/lib/units';
 import Link from 'next/link';
 import { Suspense } from 'react';
 import { measureServerOperation, PERFORMANCE_THRESHOLDS_MS } from '@/lib/observability';
+import { inventoryProductHref } from '@/lib/inventory/return-navigation';
 
 function InventoryEmptyState({ q, totalCount }: { q: string; totalCount: number }) {
   if (totalCount > 0) return null;
@@ -57,7 +58,7 @@ export default async function InventoryPage(props: { searchParams?: Promise<{ q?
   const where = {
     businessId: business.id,
     active: true,
-    ...(q ? { name: inventoryNameFilter(q) } : {}),
+    ...(q ? inventorySearchFilter(q) : {}),
   };
 
   const loadInventory = async (listPage: number) => {
@@ -204,6 +205,7 @@ export default async function InventoryPage(props: { searchParams?: Promise<{ q?
           <div className="absolute right-0 z-10 mt-1 grid w-max max-w-[75vw] rounded-xl border border-slate-200 bg-white p-2 shadow-lg">
             <Link className="btn-ghost min-h-11 justify-start" href="/inventory/adjustments">Record adjustment</Link>
             <Link className="btn-ghost min-h-11 justify-start" href="/inventory/conversions">Convert stock</Link>
+            <Link className="btn-ghost min-h-11 justify-start" href="/purchases">Purchases</Link>
           </div>
         </details>
       </div>
@@ -251,7 +253,7 @@ export default async function InventoryPage(props: { searchParams?: Promise<{ q?
         <div className="hidden max-sm:block divide-y divide-slate-100">
           {mobileRows.length === 0 ? <InventoryEmptyState q={q} totalCount={totalCount} /> :
             mobileRows.map(({ product, formatted, status, isLow, isOut, dish, stockValue }) => (
-              <Link key={product.id} href={dish ? dishSettingsHref(product.id) : `/products/${product.id}`} className="flex min-h-11 min-w-0 items-center justify-between gap-2 px-2 py-2">
+              <Link key={product.id} href={dish ? dishSettingsHref(product.id) : inventoryProductHref(product.id, { q, stock: filter, page: String(currentPage) })} className="flex min-h-11 min-w-0 items-center justify-between gap-2 px-2 py-2">
                 <div className="min-w-0 flex-1">
                   <div className="break-words text-sm font-semibold text-ink">{[product.name, product.publisher, product.edition].filter(Boolean).join(' · ')}</div>
                   <div className="text-xs text-slate-600">{formatted}</div>

@@ -130,6 +130,8 @@ export default async function StocktakePage(
 
       {inProgress ? (
         <StocktakeClient
+          key={`${store.id}:${inProgress.id}:${user.id}`}
+          actorId={user.id}
           stocktakeId={inProgress.id}
           transactionNumber={displayDocumentNumber('stocktake', inProgress.transactionNumber, inProgress.id)}
           lines={inProgress.lines.map((l) => {

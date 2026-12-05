@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { prisma } from '@/lib/prisma';
-import { branchInventorySummary, readBranchInventorySummary, countFilteredInventory, readFilteredInventoryPage, inventoryNameFilter } from './branch-summary';
+import { branchInventorySummary, readBranchInventorySummary, countFilteredInventory, readFilteredInventoryPage, inventoryNameFilter, inventorySearchFilter } from './branch-summary';
 
 it('aggregates a complete demo branch and pages filtered matches in the database', async () => {
   const business = await prisma.business.create({ data: { name: 'Mobile inventory count · Demo', isDemo: true } });
@@ -23,6 +23,14 @@ it('aggregates a complete demo branch and pages filtered matches in the database
     expect(await readBranchInventorySummary(prisma, scope)).toEqual({ products: 60, low: 27, out: 1, cost: 1 });
     expect(await countFilteredInventory(prisma, scope, 'low', 'PRODUCT 55')).toBe(1);
     expect(await prisma.product.count({ where: { businessId: business.id, name: inventoryNameFilter('PRODUCT 55') } })).toBe(1);
+    await prisma.product.update({ where: { id: products[55].id }, data: { barcode: '001234567890' } });
+    await prisma.productBarcode.create({ data: { businessId: business.id, productId: products[55].id, code: '000987654321' } });
+    for (const code of ['001234567890', '000987654321']) {
+      expect(await prisma.product.count({ where: { businessId: business.id, ...inventorySearchFilter(code) } })).toBe(1);
+      expect(await countFilteredInventory(prisma, scope, 'low', code)).toBe(1);
+      expect(await readFilteredInventoryPage(prisma, scope, 'low', code, 0, 25)).toEqual([products[55].id]);
+      expect(await countFilteredInventory(prisma, { ...scope, storeId: second.id }, 'low', code)).toBe(0);
+    }
     expect(await readFilteredInventoryPage(prisma, scope, 'out', '', 0, 25)).toEqual([products[57].id]);
     expect(await readBranchInventorySummary(prisma, { ...scope, storeId: second.id })).toEqual({ products: 60, low: 0, out: 0, cost: 0 });
     await prisma.foodDish.create({ data: { businessId: business.id, productId: products[57].id } });

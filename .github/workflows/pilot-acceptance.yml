@@ -79,10 +79,10 @@ jobs:
           if-no-files-found: warn
       - name: Password login, barcode checkout, roles, mobile and tablet
         run: node scripts/pilot-acceptance-browser.cjs
-      - name: Checkout immutable dfce423 fallback
+      - name: Checkout immutable Phase 2A production fallback
         uses: actions/checkout@v4
         with:
-          ref: dfce423c571c99f98ef2efbe7d8f834bf741047c
+          ref: 6e344ba9835639666ac4c0ec9549993f977fda56
           path: .pilot-fallback
           persist-credentials: false
       - name: Independently build fallback on Node22 and PostgreSQL

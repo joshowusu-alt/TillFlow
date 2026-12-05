@@ -414,6 +414,7 @@ describeLive('cross-business and selected-store isolation (Postgres)', () => {
       stocktakeId: stocktake.id,
       storeId: storeSelected,
       counts: [{ lineId: stocktake.lines[0].id, countedBase: 2 }],
+      baseline: { counts: { [stocktake.lines[0].id]: '2' }, confirmedZero: { [stocktake.lines[0].id]: false } },
       reason: 'Selected store B shortfall',
     });
     expect(completed, JSON.stringify(completed)).toMatchObject({ success: true });

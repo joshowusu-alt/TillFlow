@@ -5,6 +5,8 @@ import { getOwnerHomeExtrasData } from '@/lib/owner-home/extras';
 import { getOwnerHomeImproveRecords } from '@/lib/owner-home/improve-records';
 import HomeImproveRecordsSlot from './HomeImproveRecordsSlot';
 import HomeExtrasSlot from './HomeExtrasSlot';
+import HomeCashDifferencesSlot from './HomeCashDifferencesSlot';
+import { getUnreviewedHomeCashDifferences } from '@/lib/owner-home/cash-differences';
 import OwnerHomeRefresh from './OwnerHomeRefresh';
 import HomeSectionErrorBoundary from './HomeSectionErrorBoundary';
 import { HomeExtrasUnavailable, HomeImproveRecordsUnavailable, RetryButton } from './section-errors';
@@ -29,9 +31,10 @@ async function HomePerformanceSlot({ promise }: { promise: Promise<{ figures: Aw
   }
 }
 
-async function AttentionSlot({ promise }: { promise: Promise<{ rows: Awaited<ReturnType<typeof loadHomeAttention>>; href: string }> }) {
+async function AttentionSlot({ promise }: { promise: Promise<{ rows: Awaited<ReturnType<typeof loadHomeAttention>>; href: string; hasCashDifferences: boolean }> }) {
   try {
     const data = await promise;
+    if (data.hasCashDifferences && data.rows.length === 0) return null;
     return <HomeAttentionList rows={data.rows} reportsHref={data.href} />;
   } catch {
     return <HomeAttentionUnavailable />;
@@ -48,9 +51,11 @@ async function TillsSlot({ promise }: { promise: ReturnType<typeof loadHomeTills
 
 export default function OwnerHomeCompletedStream({ shell }: { shell: OwnerHomeCriticalShell }) {
   const context = loadHomeScope(shell, new Date());
+  const cashDifferences = getUnreviewedHomeCashDifferences(shell.businessId);
   const figures = context.then(async ctx => ({ figures: await loadHomeFigures(shell, ctx), scope: ctx.scopeLabel }));
   const attention = context.then(async ctx => ({
-    rows: await loadHomeAttention(shell, ctx),
+    rows: await loadHomeAttention(shell, ctx, cashDifferences),
+    hasCashDifferences: (await cashDifferences).length > 0,
     href: '/reports?' + new URLSearchParams({ storeId: ctx.branch.selected }),
   }));
   const tills = context.then(ctx => loadHomeTills(shell, ctx));
@@ -68,6 +73,7 @@ export default function OwnerHomeCompletedStream({ shell }: { shell: OwnerHomeCr
       </HomeSectionErrorBoundary>}
       tills={<Suspense fallback={loading('Checking tills…')}><TillsSlot promise={tills} /></Suspense>}
       attention={<HomeSectionErrorBoundary section="attention" fallback={<HomeAttentionUnavailable />}>
+            <Suspense fallback={null}><HomeCashDifferencesSlot businessId={shell.businessId} currency={shell.currency} promise={cashDifferences} /></Suspense>
             <Suspense fallback={loading('Checking what needs your attention…')}><AttentionSlot promise={attention} /></Suspense>
           </HomeSectionErrorBoundary>}
       records={<HomeSectionErrorBoundary section="iyr" fallback={<HomeImproveRecordsUnavailable />}>

@@ -87,15 +87,21 @@ async function main() {
       await page.goto('/__rollback'); await page.addScriptTag({ url: '/__rollback.js' });
     };
     const pending = () => page.evaluate(() => window.rollbackAudit.storage.getPendingSales());
-    const capture = () => page.evaluate(async f => window.rollbackAudit.storage.queueOfflineSale({
+    const capture = (attempt) => page.evaluate(async ({ f, attempt }) => window.rollbackAudit.storage.queueOfflineSale({
       businessId: f.businessId, storeId: f.stores[0].id, tillId: f.stores[0].tillId, shiftId: f.stores[0].shiftId,
       cashierUserId: f.users.cashier1.id, customerId: null, paymentStatus: 'PAID',
       lines: [{ productId: f.products[0].id, unitId: f.unitId, qtyInUnit: 1, discountType: 'NONE', discountValue: '' }],
       payments: [{ method: 'CASH', amountPence: 5000 }], orderDiscountType: 'NONE', orderDiscountValue: '', createdAt: new Date().toISOString(),
-    }), f);
+      cashReceivedPence: 6000, changeDuePence: 1000, idempotencyKey: attempt,
+    }), { f, attempt });
     const sync = () => page.evaluate(() => window.rollbackAudit.sync.syncOfflineSales());
     await load('candidate');
-    const firstId = await capture(); const first = (await pending())[0];
+    const firstAttempt = 'rollback-cash-attempt-1';
+    const firstId = await capture(firstAttempt); const first = (await pending())[0];
+    assert.equal(first.id, firstId);
+    assert.equal(first.idempotencyKey, firstAttempt);
+    assert.equal(first.cashReceivedPence, 6000);
+    assert.equal(first.changeDuePence, 1000);
     assert.equal((await sync()).failed, 1);
     assert.equal(await prisma.salesInvoice.count({ where: { businessId: f.businessId } }), 0);
     results.push('PASS unavailable network retains unsynced capture with zero persisted financial effects');
@@ -103,11 +109,13 @@ async function main() {
     const uncertain = await sync();
     assert.equal(uncertain.failed, 1, 'Gateway timeout must retain the uncertain sale');
     assert.equal(state.lost, 1, 'Real upstream must have committed before lost acknowledgement');
-    assert.equal(await prisma.salesInvoice.count({ where: { businessId: f.businessId, externalRef: `OFFLINE_SYNC:${firstId}` } }), 1);
+    assert.equal(await prisma.salesInvoice.count({ where: { businessId: f.businessId, externalRef: `OFFLINE_SYNC:${firstAttempt}` } }), 1);
     assert.deepEqual((await pending())[0], first);
     results.push('PASS lost acknowledgement after real PostgreSQL commit preserves original replay identity');
     state.outage = true;
-    const secondId = await capture(); const saved = await pending();
+    const secondAttempt = 'rollback-cash-attempt-2';
+    const secondId = await capture(secondAttempt); const saved = await pending();
+    assert(saved.some(row => row.id === secondId && row.idempotencyKey === secondAttempt));
     await page.evaluate(async ({ f, other }) => {
       const { storage } = window.rollbackAudit;
       for (const [index, store] of f.stores.entries()) await storage.cacheProducts({ businessId: f.businessId, storeId: store.id }, [{ ...f.products[0], businessId: f.businessId, storeId: store.id, onHandBase: index ? 73 : 99, units: [] }]);
@@ -127,8 +135,9 @@ async function main() {
     results.push('PASS fallback replays committed winner once and completes previously uncommitted sale');
     await load('candidate'); assert.equal((await sync()).synced, 0);
     const invoices = await prisma.salesInvoice.findMany({ where: { businessId: f.businessId }, include: { payments: true } });
-    assert.equal(invoices.length, 2); assert.deepEqual(invoices.map(i => i.externalRef).sort(), [firstId, secondId].map(id => `OFFLINE_SYNC:${id}`).sort());
+    assert.equal(invoices.length, 2); assert.deepEqual(invoices.map(i => i.externalRef).sort(), [firstAttempt, secondAttempt].map(id => `OFFLINE_SYNC:${id}`).sort());
     assert(invoices.every(i => i.payments.length === 1 && i.payments[0].amountPence === 5000));
+    assert(invoices.every(i => i.cashReceivedPence === 6000 && i.changeDuePence === 1000));
     const invoiceIds = invoices.map(i => i.id);
     assert.equal(await prisma.stockMovement.count({ where: { referenceId: { in: invoiceIds }, type: 'SALE' } }), 2);
     assert.equal(await prisma.cashDrawerEntry.count({ where: { businessId: f.businessId, entryType: 'CASH_SALE' } }), 2);
@@ -139,6 +148,36 @@ async function main() {
     assert(entries.every(j => j.lines.reduce((n, l) => n + l.debitPence - l.creditPence, 0) === 0));
     assert.equal(await prisma.salesInvoice.count({ where: { businessId: other.businessId } }), 0);
     results.push('PASS candidate restoration has exactly two invoices/payments/stock reductions/drawer receipts and balanced sale journals');
+
+    // Reverse direction: a pending tender-bearing sale written by the
+    // production fallback must survive restoration of the candidate.
+    await load('fallback');
+    state.outage = true;
+    const thirdAttempt = 'rollback-cash-attempt-3';
+    const thirdId = await capture(thirdAttempt);
+    const reversePending = await pending();
+    assert.equal(reversePending.length, 1);
+    assert.equal(reversePending[0].id, thirdId);
+    assert.equal(reversePending[0].idempotencyKey, thirdAttempt);
+    assert.equal((await sync()).failed, 1);
+    await load('candidate');
+    assert.deepEqual(await pending(), reversePending);
+    state.outage = false;
+    assert.equal((await sync()).synced, 1);
+    assert.equal((await sync()).synced, 0);
+    assert.equal((await pending()).length, 0);
+    const finalRetail = await prisma.salesInvoice.findMany({ where: { businessId: f.businessId }, include: { payments: true } });
+    assert.equal(finalRetail.length, 3);
+    assert.deepEqual(finalRetail.map(i => i.externalRef).sort(), [firstAttempt, secondAttempt, thirdAttempt].map(id => `OFFLINE_SYNC:${id}`).sort());
+    assert(finalRetail.every(i => i.cashReceivedPence === 6000 && i.changeDuePence === 1000 && i.payments.length === 1 && i.payments[0].amountPence === 5000));
+    assert.equal(await prisma.stockMovement.count({ where: { referenceId: { in: finalRetail.map(i => i.id) }, type: 'SALE' } }), 3);
+    assert.equal(await prisma.cashDrawerEntry.count({ where: { businessId: f.businessId, entryType: 'CASH_SALE' } }), 3);
+    assert.equal((await prisma.inventoryBalance.findUniqueOrThrow({ where: { storeId_productId: { storeId: f.stores[0].id, productId: f.products[0].id } } })).qtyOnHandBase, 97);
+    assert.equal((await prisma.shift.findUniqueOrThrow({ where: { id: f.stores[0].shiftId } })).expectedCashPence, 35000);
+    const finalJournals = await prisma.journalEntry.findMany({ where: { businessId: f.businessId }, include: { lines: true } });
+    assert.equal(finalJournals.filter(j => finalRetail.some(i => i.id === j.referenceId)).length, 3);
+    assert(finalJournals.every(j => j.lines.reduce((n, l) => n + l.debitPence - l.creditPence, 0) === 0));
+    results.push('PASS fallback-to-candidate cash tender, change and same-attempt replay remain exact once');
 
     // Configure a separate food business before either build reads its
     // checkout context: changing an already-cached retail business directly
@@ -213,7 +252,7 @@ async function main() {
     }
 
     // Real candidate cashier close and manager review, then display through
-    // the independent dfce423 application against exactly the same rows.
+    // the independent Phase 2A production application against exactly the same rows.
     await load('candidate');
     const beforeClose = await prisma.shift.findUniqueOrThrow({ where: { id: food.stores[0].shiftId } });
     const totalFoodCash = 2 * foodCases.reduce((sum, item) => sum + item.amount, 0);
@@ -252,8 +291,9 @@ async function main() {
     assert.equal(await prisma.auditLog.count({ where: { businessId: food.businessId, entityId: investigation.id, action: 'CASH_VARIANCE_REVIEW' } }), 1);
     state.variant = 'fallback';
     assert.equal((await page.goto(detail)).status(), 200);
-    await page.getByText('APPROVED', { exact: true }).waitFor();
-    await page.getByText(/Approved by Fictional manager/).waitFor();
+    await page.getByText(/Reviewed by Fictional manager/).waitFor();
+    await page.getByText('Fictional manager checked cash').waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Close review with findings' }).count(), 0);
     assert.equal(await page.getByRole('button', { name: /Assign|Save explanation|Record resolution|Approve variance/ }).count(), 0);
     assert.equal((await page.goto('/shifts')).status(), 200);
     assert.deepEqual(await prisma.shift.findUniqueOrThrow({ where: { id: closed.id } }), closed);
@@ -264,7 +304,7 @@ async function main() {
     await page.getByText('Fictional manager checked cash').waitFor();
     assert.equal(await page.getByRole('button', { name: 'Close review with findings' }).count(), 0);
     assert.deepEqual(await prisma.cashVarianceInvestigation.findUniqueOrThrow({ where: { id: reviewed.id } }), reviewed);
-    results.push('PASS TIL5-C large SELF close and manager review survive dfce423 rollback and candidate restoration without re-opening, data loss or another approval');
+    results.push('PASS TIL5-C large SELF close and manager review survive Phase 2A rollback and candidate restoration without re-opening, data loss or another approval');
 
     await page.goto('/__rollback'); await page.addScriptTag({ url: '/__rollback.js' });
     await context.clearCookies(); await page.reload(); await page.addScriptTag({ url: '/__rollback.js' });
@@ -272,7 +312,7 @@ async function main() {
     assert(await page.evaluate(async () => Boolean(await (await window.rollbackAudit.storage.getDB()).get('salesQueue', 'other-tenant-pending'))));
     results.push('PASS logged-out scope exposes no pending data and preserves another tenant pending record');
     await context.close();
-    console.log('ROLLBACK_ACCEPTANCE '+JSON.stringify({ passed: results.length, failed: 0, candidateBuild: fs.readFileSync('.next/BUILD_ID','utf8').trim(), fallbackBuild: fs.readFileSync(path.join(fallbackRoot,'.next/BUILD_ID'),'utf8').trim(), persistedSales: 8, persistedPayments: 8, cashPence: closed.expectedCashPence, finalRetailStock: 98, results, limitations: 'Local production servers and native IndexedDB; proxy deliberately loses acknowledgement and disables batch. Service-worker migration/retry has separate native coverage. Not a Vercel promotion, Ghana-network or physical-device test.' }));
+    console.log('ROLLBACK_ACCEPTANCE '+JSON.stringify({ passed: results.length, failed: 0, candidateBuild: fs.readFileSync('.next/BUILD_ID','utf8').trim(), fallbackBuild: fs.readFileSync(path.join(fallbackRoot,'.next/BUILD_ID'),'utf8').trim(), persistedSales: 9, persistedPayments: 9, cashPence: closed.expectedCashPence, finalRetailStock: 97, results, limitations: 'Local production servers and native IndexedDB; proxy deliberately loses acknowledgement and disables batch. Service-worker migration/retry has separate native coverage. Not a Vercel promotion, Ghana-network or physical-device test.' }));
   } finally { if(browser) await browser.close(); if(proxy) await new Promise(resolve=>proxy.close(resolve)); await prisma.$disconnect(); }
 }
 main().catch(error=>{ console.error(error); process.exitCode=1; });

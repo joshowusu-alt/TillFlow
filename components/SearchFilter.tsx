@@ -15,6 +15,8 @@ export default function SearchFilter({ placeholder = 'Search…', documentNaviga
     setValue(query);
   }, [query]);
 
+  useEffect(() => () => clearTimeout(timerRef.current), []);
+
   function handleChange(v: string) {
     setValue(v);
     clearTimeout(timerRef.current);

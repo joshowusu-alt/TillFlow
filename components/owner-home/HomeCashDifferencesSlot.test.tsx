@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 vi.mock('@/app/actions/operational-store', () => ({ switchOperationalStoreAction: vi.fn() }));
 vi.mock('@/lib/owner-home/cash-differences', () => ({ getUnreviewedHomeCashDifferences: vi.fn() }));
 vi.mock('@/lib/prisma', () => ({ prisma: {} }));
-import { HomeCashDifferencesCard } from './HomeCashDifferencesSlot';
+import HomeCashDifferencesSlot, { HomeCashDifferencesCard } from './HomeCashDifferencesSlot';
 
 describe('cash differences on Owner Home', () => {
   const row = { id: 'review-a', storeId: 'store-b', storeName: 'Branch B', cashier: 'Fictional Cashier', cashierId: 'cashier-a', date: new Date('2026-11-26T12:00:00Z'), variancePence: -8000, reason: 'Missing cash', large: true };
@@ -22,6 +22,13 @@ describe('cash differences on Owner Home', () => {
   it('hides the entire card when no differences need review', () => {
     render(<HomeCashDifferencesCard rows={[]} currency="GHS" />);
     expect(screen.queryByRole('heading', { name: 'Needs your attention' })).not.toBeInTheDocument();
+  });
+  it('renders reviews from all branches from the completed Home shared query', async () => {
+    const other = { ...row, id: 'review-c', storeId: 'store-c', storeName: 'Branch C', cashier: 'Another cashier' };
+    render(await HomeCashDifferencesSlot({ businessId: 'fictional', currency: 'GHS', promise: Promise.resolve([row, other]) }));
+    expect(screen.getByTestId('home-cash-differences')).toBeVisible();
+    expect(new FormData(screen.getByRole('button', { name: /Another cashier/ }).closest('form')!).get('storeId')).toBe('store-c');
+    expect(screen.getByText(/Cash differences to review \(2\)/)).toBeVisible();
   });
   it('prioritises the largest differences and keeps every branch record accessible', () => {
     const rows = [100, 200, 9000, 500, 8000].map((amount, i) => ({ ...row, id: String(i), cashier: `Cashier ${i}`, cashierId: String(i), variancePence: -amount, large: amount > 5000 }));

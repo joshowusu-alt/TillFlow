@@ -2,7 +2,7 @@ import { prisma } from '@/lib/prisma';
 import { branchFromAllow, inspectLiveReport, visibleReportHrefs } from '@/lib/entitlements/live-report';
 import type { OwnerHomeCriticalShell } from '@/lib/owner-home/critical-shell';
 import { assertHomeLoaderAllowed } from '@/lib/owner-home/force-fail';
-import { getUnreviewedHomeCashDifferences } from '@/lib/owner-home/cash-differences';
+import type { HomeCashDifference } from '@/lib/owner-home/cash-differences';
 import { resolveReportingScope, tradingReportHref, moneyReceivedHref } from '@/lib/reports/reporting-scope';
 import { getSalesRevenueSummary } from '@/lib/reports/sales-revenue';
 import { computeMoneyReceivedBundle } from '@/lib/reports/money-received';
@@ -125,7 +125,7 @@ export async function loadHomeTills(shell: OwnerHomeCriticalShell, ctx: Context)
   };
 }
 
-export async function loadHomeAttention(shell: OwnerHomeCriticalShell, ctx: Context): Promise<HomeAttentionRow[]> {
+export async function loadHomeAttention(shell: OwnerHomeCriticalShell, ctx: Context, cashDifferences: Promise<HomeCashDifference[]>): Promise<HomeAttentionRow[]> {
   assertHomeLoaderAllowed('attention');
   const { branch, windows, report } = ctx;
   const allowed = await visibleReportHrefs(ctx.now);
@@ -145,18 +145,12 @@ export async function loadHomeAttention(shell: OwnerHomeCriticalShell, ctx: Cont
       hrefForBelowCost: allowed.has('/reports/margins') ? href('/reports/margins') : null,
       hrefForLowStock: shell.plan === 'STARTER' ? todayHref : allowed.has('/reports/reorder-suggestions') ? href('/reports/reorder-suggestions') : null,
     }),
-    getUnreviewedHomeCashDifferences(shell.businessId),
+    cashDifferences,
   ]);
-  const cash = differences.filter(row => branch.storeIds.includes(row.storeId))
-    .sort((a, b) => Number(b.large) - Number(a.large) || Math.abs(b.variancePence) - Math.abs(a.variancePence));
+  const cash = differences.filter(row => branch.storeIds.includes(row.storeId));
   return [
     ...snapshot.attention.filter(row => row.rank !== 2 || cash.length === 0).map(row => ({
       rank: row.rank, title: row.title, detail: row.detail, href: row.href, action: row.action,
-    })),
-    ...cash.map(row => ({
-      rank: 2, title: 'Cash difference · ' + formatMoney(row.variancePence, shell.currency),
-      detail: row.cashier + ' · ' + row.storeName + ' · ' + row.reason,
-      href: '/shifts/variance/' + row.id, storeId: row.storeId, action: 'Review',
     })),
   ].sort((a, b) => a.rank - b.rank);
 }

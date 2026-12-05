@@ -48,9 +48,9 @@ export function HomeCashDifferencesCard({ rows, currency }: { rows: HomeCashDiff
   );
 }
 
-export default async function HomeCashDifferencesSlot({ businessId, currency }: { businessId: string; currency: string }) {
+export default async function HomeCashDifferencesSlot({ businessId, currency, promise }: { businessId: string; currency: string; promise?: Promise<HomeCashDifference[]> }) {
   try {
-    const rows = await getUnreviewedHomeCashDifferences(businessId);
+    const rows = await (promise ?? getUnreviewedHomeCashDifferences(businessId));
     return <HomeCashDifferencesCard rows={rows} currency={currency} />;
   } catch (error) {
     console.error('[home.cash-differences] could not load cash differences', error);

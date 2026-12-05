@@ -58,6 +58,8 @@ on:
       - 'lib/stock-conversion*'
       - 'lib/reports/incomplete-stock.ts'
       - 'lib/services/shifts.ts'
+      - 'app/actions/stocktake.ts'
+      - 'lib/services/stocktake-completion-concurrency.pg.test.ts'
       - 'lib/services/cash-drawer.ts'
       - 'lib/services/returns.ts'
       - 'lib/services/payments.ts'

@@ -23,11 +23,12 @@ import ProductUnitPricingEditor from '@/components/ProductUnitPricingEditor';
 import ProductImageInput from '@/components/ProductImageInput';
 import ProductHeroImage from './ProductHeroImage';
 import Link from 'next/link';
+import { inventoryReturnHref } from '@/lib/inventory/return-navigation';
 
 export default async function ProductDetailPage(
   props: {
     params: Promise<{ id: string }>;
-    searchParams?: Promise<{ error?: string }>;
+    searchParams?: Promise<{ error?: string; fromInventory?: string; q?: string; stock?: string; page?: string }>;
   }
 ) {
   const searchParams = await props.searchParams;
@@ -108,7 +109,7 @@ export default async function ProductDetailPage(
   return (
     <div className="space-y-6">
       <HashScroll />
-      <PageHeader title={[product.name, product.publisher, product.edition].filter(Boolean).join(" · ")} subtitle="Product detail and unit breakdown." primaryCta={{ label: 'View history', href: `/products/${product.id}/history` }} secondaryCta={{ label: '← Back to products', href: '/products' }} />
+      <PageHeader title={[product.name, product.publisher, product.edition].filter(Boolean).join(" · ")} subtitle="Product detail and unit breakdown." primaryCta={{ label: 'View history', href: `/products/${product.id}/history` }} secondaryCta={searchParams?.fromInventory === '1' ? { label: '← Back to inventory', href: inventoryReturnHref(searchParams) } : { label: '← Back to products', href: '/products' }} />
 
       {/* Hero row with image + summary */}
       <div className="card flex flex-col gap-6 p-6 sm:flex-row">
