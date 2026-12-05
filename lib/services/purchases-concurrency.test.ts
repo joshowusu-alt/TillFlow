@@ -192,6 +192,18 @@ describeConcurrency('paid createPurchase overlapping transactions (Postgres)', (
     expect(await prisma.stockMovement.count({ where: { storeId, referenceId: invoiceId } })).toBe(1);
   }, 60000);
 
+  it('posts an owing purchase and its supplier balance only once on a repeated key', async () => {
+    const key = `po-owing-${suffix}`;
+    const opts = { businessId, storeId, supplierId, userId, paymentStatus: 'UNPAID' as const, payments: [], lines: line(), idempotencyKey: key, sourceDocuments: [purchaseDocumentFixture()] };
+    const [first, second] = await Promise.all([createPurchase(opts), createPurchase(opts)]);
+    expect(first.id).toBe(second.id);
+    expect(await prisma.moneyIdempotency.count({ where: { businessId, key } })).toBe(1);
+    expect(await prisma.purchaseInvoice.count({ where: { id: first.id, businessId } })).toBe(1);
+    expect(await prisma.stockMovement.count({ where: { storeId, referenceId: first.id } })).toBe(1);
+    expect(await prisma.journalEntry.count({ where: { businessId, referenceType: 'PURCHASE_INVOICE', referenceId: first.id } })).toBe(1);
+    expect(await prisma.purchasePayment.count({ where: { purchaseInvoiceId: first.id } })).toBe(0);
+  }, 60000);
+
   it('replays the same paid key and rejects a changed payload', async () => {
     const key = `po-replay-${suffix}`;
     const first = await createPurchase({sourceDocuments:[purchaseDocumentFixture()],

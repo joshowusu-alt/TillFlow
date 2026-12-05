@@ -2,11 +2,11 @@ import { render, screen } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import PurchasesPage from './page';
 
-const { auth, count, findMany } = vi.hoisted(() => ({ auth: vi.fn(), count: vi.fn(async (_args: unknown) => 0), findMany: vi.fn(async (_args: unknown): Promise<unknown[]> => []) }));
+const { auth, count, findMany, catalogue } = vi.hoisted(() => ({ auth: vi.fn(), count: vi.fn(async (_args: unknown) => 0), findMany: vi.fn(async (_args: unknown): Promise<unknown[]> => []), catalogue: vi.fn(async () => []) }));
 vi.mock('@/lib/auth', () => ({ requireBusinessAndOptionalStore: auth }));
 vi.mock('@/lib/prisma', () => ({
   prisma: {
-    product: { findMany: async () => [] }, supplier: { findMany: async () => [] },
+    product: { findMany: catalogue }, supplier: { findMany: async () => [] },
     purchaseInvoice: { count, findMany },
     shift: { findMany: async () => [] }, user: { findMany: async () => [] },
   },
@@ -23,14 +23,24 @@ const getContext = (businessCategory: string) => ({
   business: { id: 'business', businessCategory, currency: 'GHS', requirePurchasePhoto: false },
   store: { id: 'main', name: 'Main shop' },
   stores: [{ id: 'main', name: 'Main shop' }],
-  user: { role: 'OWNER' },
+  user: { role: 'OWNER', id: 'owner' },
 });
 
 it('keeps retail on the Receive stock form without required documents', async () => {
   auth.mockResolvedValue(getContext('RETAIL'));
-  render(await PurchasesPage({}));
-  expect(screen.getByRole('button', { name: 'Record purchase' })).toBeInTheDocument();
-  expect(screen.queryByRole('link', { name: 'Record purchase' })).not.toBeInTheDocument();
+  catalogue.mockClear();
+  const view = render(await PurchasesPage({}));
+  const button = screen.getByRole('button', { name: 'Record purchase' });
+  const entry = button.closest('form')!;
+  expect(entry).toHaveAttribute('action', '/purchases');
+  expect(entry).toHaveAttribute('method', 'get');
+  expect(Object.fromEntries(new FormData(entry))).toEqual({ full: '1', storeId: 'main' });
+  expect(screen.getAllByRole('button', { name: 'Record purchase' })).toHaveLength(1);
+  expect(catalogue).not.toHaveBeenCalled();
+  expect(screen.queryByText('Purchase form')).not.toBeInTheDocument();
+  view.unmount();
+  render(await PurchasesPage({ searchParams: Promise.resolve({ full: '1' }) }));
+  expect(catalogue).toHaveBeenCalledOnce();
   expect(screen.getByText('Receive stock')).toBeInTheDocument();
   expect(screen.getByText('Purchase form')).toBeInTheDocument();
 });
@@ -42,7 +52,7 @@ it('links only food businesses to Quick purchase and keeps a full-form fallback'
   expect(screen.queryByText('Receive stock')).not.toBeInTheDocument();
   unmount();
   render(await PurchasesPage({ searchParams: Promise.resolve({ full: '1' }) }));
-  expect(screen.getByText('Receive stock').closest('details')).toHaveAttribute('open');
+  expect(screen.getByText('Receive stock').closest('section')).toHaveAttribute('id', 'record-purchase-form');
   expect(screen.getByText('Purchase form')).toBeVisible();
 });
 

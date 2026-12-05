@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import QuickPurchaseForm from './QuickPurchaseForm';
 import { createQuickPurchaseProduct, saveQuickPurchase, setFoodPurchasePhotoRequired } from '@/app/actions/quick-purchases';
 
@@ -17,10 +17,12 @@ const piece = { id: 'piece', name: 'piece', pluralName: 'pieces', isBaseUnit: tr
 const tea = { id: 'tea', name: 'Tea bread', vatRateBps: 0, units: [piece] };
 const sugar = { id: 'sugar', name: 'Sugar bread', vatRateBps: 0, units: [piece] };
 const props = {
+  businessId: 'demo', actorId: 'owner',
   storeId: 'store', products: [tea, sugar], units: [piece], tills: [{ id: 'till', name: 'Main till' }],
   suppliers: [{ id: 'supplier', name: 'Bread supplier' }],
   vatEnabled: false, photoRequired: false, role: 'OWNER', businessCashPence: 2500,
 };
+beforeEach(() => { localStorage.clear(); vi.clearAllMocks(); });
 function pick(name: string, row = 0) {
   fireEvent.focus(screen.getAllByLabelText('Item')[row]);
   fireEvent.click(screen.getByRole('button', { name }));
@@ -30,7 +32,33 @@ function fill(qty: string, cost: string, row = 0) {
   fireEvent.change(screen.getAllByLabelText('Cost each (GH₵)')[row], { target: { value: cost } });
 }
 
+it('recovers an unconfirmed purchase and retries using the same operation identity', async () => {
+  vi.mocked(saveQuickPurchase).mockRejectedValueOnce(new Error('Lost response'));
+  const view = render(<QuickPurchaseForm {...props} />);
+  pick('Tea bread'); fill('3', '5');
+  fireEvent.click(screen.getByRole('button', { name: 'Save purchase' }));
+  await screen.findByText(/Could not confirm the purchase/);
+  const original = vi.mocked(saveQuickPurchase).mock.calls.at(-1)![0];
+  view.unmount();
+  render(<QuickPurchaseForm {...props} tills={[]} />);
+  expect(screen.getByText('Purchase draft restored on this device.')).toBeVisible();
+  expect(screen.getByText(/saved till is no longer open/)).toBeVisible();
+  expect(screen.getByText('1 item · GH₵15.00')).toBeVisible();
+  vi.mocked(saveQuickPurchase).mockResolvedValueOnce({ success: true, data: { id: 'invoice', total: 1500, tillUsed: true, cashSource: undefined } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save purchase' }));
+  await screen.findByText('Purchase saved');
+  expect(vi.mocked(saveQuickPurchase).mock.calls.at(-1)![0]).toEqual(original);
+});
+
 describe('food quick purchases', () => {
+  it('finds an alternate barcode without offering to create a duplicate item', () => {
+    render(<QuickPurchaseForm {...props} products={[{ ...tea, additionalBarcodes: ['ALT-TEA'] }, sugar]} />);
+    const search = screen.getByLabelText('Item');
+    fireEvent.focus(search);
+    fireEvent.change(search, { target: { value: 'ALT-TEA' } });
+    expect(screen.getByRole('button', { name: 'Tea bread' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: /as new item/ })).not.toBeInTheDocument();
+  });
   it('validates incomplete rows, sends two complete items and ignores an empty row', async () => {
     vi.mocked(saveQuickPurchase).mockResolvedValue({ success: true, data: { id: 'purchase', total: 5500, cashSource: undefined, tillUsed: false } });
     render(<QuickPurchaseForm {...props} />);

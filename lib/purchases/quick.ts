@@ -6,6 +6,8 @@ export type QuickUnit = { id: string; name: string; pluralName?: string | null; 
 export type QuickProduct = {
   id: string;
   name: string;
+  barcode?: string | null;
+  additionalBarcodes?: string[];
   vatRateBps: number;
   sellingPriceBasePence?: number;
   units: QuickUnit[];

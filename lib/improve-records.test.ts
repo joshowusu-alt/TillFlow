@@ -314,7 +314,7 @@ describe('Improve Your Records recommendation engine', () => {
     expect(result.primary?.key).toBe('purchases');
     expect(result.primary?.title).toBe('Record your next stock delivery');
     expect(result.primary?.explanation).toContain('When new stock arrives');
-    expect(result.primary?.href).toBe('/purchases#record-purchase-form');
+    expect(result.primary?.href).toBe('/purchases?full=1#record-purchase-form');
   });
 
   it('supplier deep link is the filtered MISSING_SUPPLIER queue', () => {
@@ -515,7 +515,7 @@ describe('Improve Your Records recommendation engine', () => {
     expect(hrefs['missing-costs']).toBe('/products?issue=MISSING_COST');
     expect(hrefs['stock-completeness']).toBe('/products?issue=STOCK_SETUP_GAP');
     expect(hrefs['opening-balances']).toBe('/settings#opening-capital');
-    expect(hrefs['purchases']).toBe('/purchases#record-purchase-form');
+    expect(hrefs['purchases']).toBe('/purchases?full=1#record-purchase-form');
     expect(hrefs['staff']).toBe('/users');
     expect(hrefs['momo']).toBe('/settings#payments');
   });

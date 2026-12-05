@@ -11,3 +11,7 @@ export function purchaseStatus(invoice: PayableDocument & { dueDate?: Date | nul
 export function purchasePaymentMethod(method: string) {
   return ({ CASH: 'Cash', CARD: 'Card', TRANSFER: 'Bank', BANK_TRANSFER: 'Bank', MOBILE_MONEY: 'Mobile Money', MOMO: 'Mobile Money' } as Record<string, string>)[method] ?? 'Other payment';
 }
+
+export function purchaseStatusClass(status: string) {
+  return status === 'Paid' ? 'pill bg-emerald-50 text-emerald-800' : status === 'Part paid' ? 'pill bg-blue-50 text-blue-800' : status === 'Overdue' ? 'pill bg-red-50 text-red-800' : 'pill bg-amber-50 text-amber-800';
+}

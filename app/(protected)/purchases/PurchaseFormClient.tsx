@@ -22,10 +22,11 @@ import { formatMixedUnit, getPrimaryPackagingUnit } from '@/lib/units';
 import CameraScanner from '@/app/(protected)/pos/components/CameraScanner';
 import {
   PURCHASE_DRAFT_VERSION,
-  clearPurchaseDraft,
-  clearPurchaseOperationKey,
   getPurchaseDraftStorageKey,
   readOrCreatePurchaseOperationKey,
+  readScopedPurchaseDraft,
+  writeScopedPurchaseDraft,
+  clearScopedPurchaseDraft,
 } from '@/lib/purchases/purchase-draft';
 
 type UnitDto = {
@@ -102,11 +103,22 @@ type PurchaseDraft = {
   cashSource?: PurchaseCashSource;
   cashHolderId?: string;
   fundingOwnerId?: string;
+  tillId?: string;
+  productId?: string;
+  unitId?: string;
+  qtyInput?: string;
+  unitCostInput?: string;
+  productionDate?: string;
+  expiryDate?: string;
+  qtyDrafts?: Record<string, string>;
+  costDrafts?: Record<string, string>;
 };
 
 type OpenTillOption = { tillId: string; tillName: string; shiftId: string };
 
 export default function PurchaseFormClient({
+  businessId,
+  actorId,
   storeId,
   products,
   suppliers,
@@ -116,6 +128,8 @@ export default function PurchaseFormClient({
   openTills = [],
   cashPeople = [],
 }: {
+  businessId: string;
+  actorId: string;
   storeId: string;
   products: ProductDto[];
   suppliers: SupplierDto[];
@@ -129,7 +143,11 @@ export default function PurchaseFormClient({
 }) {
   const searchParams = useSearchParams();
   const draftStorageKey = getPurchaseDraftStorageKey(storeId);
-  const draftReadyRef = useRef(false);
+  const scope = useMemo(() => ({ businessId, storeId, actorId, kind: 'full' as const }), [businessId, storeId, actorId]);
+  const [draftReady, setDraftReady] = useState(false);
+  const [draftProblem, setDraftProblem] = useState('');
+  const restoringLine = useRef(false);
+  const legacyRaw = useRef<string | null>(null);
   const [draftNotice, setDraftNotice] = useState<string | null>(null);
   const [productOptions, setProductOptions] = useState<ProductDto[]>(products);
   const [supplierId, setSupplierId] = useState('');
@@ -156,6 +174,7 @@ export default function PurchaseFormClient({
   const submittingRef = useRef(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [cashSource, setCashSource] = useState<PurchaseCashSource>('TILL');
+  const [selectedTillId, setSelectedTillId] = useState(openTills.length === 1 ? openTills[0].tillId : '');
   const [cashHolderId, setCashHolderId] = useState('');
   const [fundingOwnerId, setFundingOwnerId] = useState('');
   const [dueDate, setDueDate] = useState('');
@@ -183,21 +202,19 @@ export default function PurchaseFormClient({
   const productSearchRef = useRef<HTMLInputElement>(null);
   const filteredProducts = useMemo(() => {
     const q = productSearch.trim().toLowerCase();
-    if (!q) return productOptions;
+    if (!q) return productOptions.slice(0, 30);
+    const exact = productOptions.filter(p => [p.barcode, ...(p.additionalBarcodes ?? [])].some(code => code?.toLowerCase() === q));
+    if (exact.length) return exact;
     return productOptions.filter(
-      (p) => p.name.toLowerCase().includes(q) || (p.barcode ?? '').toLowerCase().includes(q)
-    );
+      (p) => p.name.toLowerCase().includes(q) || (p.barcode ?? '').toLowerCase().includes(q) || p.additionalBarcodes?.some(code => code.toLowerCase().includes(q))
+    ).slice(0, 30);
   }, [productSearch, productOptions]);
 
-  useEffect(() => {
-    setIdempotencyKey((current) => readOrCreatePurchaseOperationKey(storeId, current));
-  }, [storeId]);
-
   const resetPurchaseForm = useCallback(() => {
-    clearPurchaseDraft(storeId);
-    clearPurchaseOperationKey(storeId);
-    setIdempotencyKey(readOrCreatePurchaseOperationKey(storeId));
+    clearScopedPurchaseDraft(scope, idempotencyKey);
+    setIdempotencyKey(crypto.randomUUID());
     setDraftNotice(null);
+    setDraftProblem('');
     setSupplierId('');
     setProductId('');
     setUnitId('');
@@ -218,7 +235,10 @@ export default function PurchaseFormClient({
     setBarcodeLookup('');
     setProductSearch('');
     setProductDropdownOpen(false);
-  }, [storeId]);
+    setProductionDate(''); setExpiryDate('');
+    setCashSource('TILL'); setCashHolderId(''); setFundingOwnerId('');
+    setSelectedTillId(openTills.length === 1 ? openTills[0].tillId : '');
+  }, [scope, idempotencyKey, openTills]);
 
   useEffect(() => {
     const requestedSupplierId = searchParams?.get('supplierId') ?? '';
@@ -226,33 +246,26 @@ export default function PurchaseFormClient({
       ? requestedSupplierId
       : '';
 
-    if (searchParams?.get('created')) {
-      resetPurchaseForm();
-      draftReadyRef.current = true;
-      return;
-    }
-
     try {
-      const raw = window.localStorage.getItem(draftStorageKey);
-      if (!raw) {
+      const scoped = readScopedPurchaseDraft<PurchaseDraft>(scope);
+      const raw = scoped ? null : window.localStorage.getItem(draftStorageKey);
+      legacyRaw.current = raw;
+      if (!scoped && !raw) {
         if (validRequestedSupplierId) {
           setSupplierId(validRequestedSupplierId);
         }
-        draftReadyRef.current = true;
         return;
       }
-      const parsed = JSON.parse(raw) as Partial<PurchaseDraft>;
+      const parsed = scoped?.data ?? JSON.parse(raw!) as Partial<PurchaseDraft>;
       if (parsed.version !== PURCHASE_DRAFT_VERSION) {
-        clearPurchaseDraft(storeId);
-        draftReadyRef.current = true;
+        setDraftProblem('This draft cannot be restored. Review it before starting another purchase.');
         return;
       }
 
       // A restored receipt is the same operation, even after a reload/new tab.
       // Only completion or an explicit discard should start a new identity.
-      if (typeof parsed.idempotencyKey === 'string' && parsed.idempotencyKey.trim()) {
-        setIdempotencyKey(parsed.idempotencyKey);
-      }
+      const restoredId = scoped?.id ?? parsed.idempotencyKey ?? readOrCreatePurchaseOperationKey(storeId);
+      setIdempotencyKey(restoredId);
 
       const productById = new Map(productOptions.map((product) => [product.id, product]));
       const restoredCart = Array.isArray(parsed.cart)
@@ -267,7 +280,17 @@ export default function PurchaseFormClient({
 
       setSupplierInvoiceNumber(parsed.supplierInvoiceNumber ?? ''); setAdditionalCost(parsed.additionalCost ?? ''); setAdditionalCostTreatment(parsed.additionalCostTreatment === 'INVENTORY' ? 'INVENTORY' : 'EXPENSE'); setAdditionalCostNote(parsed.additionalCostNote ?? '');
       setPurchaseDiscountPercent(parsed.purchaseDiscountPercent ?? ''); setReceiptDocumentType(parsed.receiptDocumentType === 'DELIVERY_NOTE' ? 'DELIVERY_NOTE' : 'INVOICE');
-      setSupplierId(validRequestedSupplierId || (typeof parsed.supplierId === 'string' ? parsed.supplierId : ''));
+      if (Array.isArray(parsed.cart) && restoredCart.length !== parsed.cart.length) {
+        setDraftProblem('Some draft items are no longer available. Review this draft before submitting.');
+        return;
+      }
+      setSupplierId(typeof parsed.supplierId === 'string' ? parsed.supplierId : validRequestedSupplierId);
+      setSelectedTillId(scoped?.tillId ?? parsed.tillId ?? (openTills.length === 1 ? openTills[0].tillId : ''));
+      restoringLine.current = Boolean(parsed.productId);
+      setProductId(parsed.productId ?? ''); setUnitId(parsed.unitId ?? '');
+      setQtyInput(parsed.qtyInput ?? ''); setUnitCostInput(parsed.unitCostInput ?? '');
+      setUnitCostTouched(Boolean(parsed.productId)); setProductionDate(parsed.productionDate ?? ''); setExpiryDate(parsed.expiryDate ?? '');
+      setQtyDrafts(parsed.qtyDrafts ?? {}); setCostDrafts(parsed.costDrafts ?? {});
       setCart(restoredCart);
       setPaymentMethods(restoredMethods.length > 0 ? restoredMethods : ['CASH']);
       setPaymentStatus(
@@ -281,19 +304,19 @@ export default function PurchaseFormClient({
       setCashPaid(typeof parsed.cashPaid === 'string' ? parsed.cashPaid : '');
       setCardPaid(typeof parsed.cardPaid === 'string' ? parsed.cardPaid : '');
       setTransferPaid(typeof parsed.transferPaid === 'string' ? parsed.transferPaid : '');
-      if (restoredCart.length > 0 || parsed.supplierId || parsed.cashPaid || parsed.cardPaid || parsed.transferPaid) {
+      if (restoredCart.length > 0 || parsed.productId || parsed.supplierId || parsed.cashPaid || parsed.cardPaid || parsed.transferPaid) {
         setDraftNotice('Draft restored. You can continue this purchase after serving the customer.');
       }
     } catch {
-      clearPurchaseDraft(storeId);
+      setDraftProblem('Draft storage could not be read. Your purchase has not been submitted.');
     } finally {
-      draftReadyRef.current = true;
+      setDraftReady(true);
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [resetPurchaseForm]);
+  }, [scope]);
 
   useEffect(() => {
-    if (!draftReadyRef.current) return;
+    if (!draftReady || draftProblem) return;
 
     const hasDraft =
       supplierId || supplierInvoiceNumber || additionalCost || additionalCostNote ||
@@ -302,11 +325,10 @@ export default function PurchaseFormClient({
       cardPaid ||
       transferPaid ||
       paymentStatus !== 'UNPAID' ||
-      dueDate;
+      dueDate || productId || qtyInput || unitCostInput || purchaseDiscountPercent || selectedTillId !== (openTills.length === 1 ? openTills[0].tillId : '');
 
     try {
-      if (!hasDraft) {
-        clearPurchaseDraft(storeId);
+      if (!hasDraft && readScopedPurchaseDraft<PurchaseDraft>(scope)?.id !== idempotencyKey) {
         return;
       }
       const draft: PurchaseDraft = {
@@ -321,13 +343,17 @@ export default function PurchaseFormClient({
         transferPaid,
         paymentStatus,
         dueDate, cashSource, cashHolderId, fundingOwnerId,
+        tillId: selectedTillId, productId, unitId, qtyInput, unitCostInput, productionDate, expiryDate, qtyDrafts, costDrafts,
       };
-      window.localStorage.setItem(draftStorageKey, JSON.stringify(draft));
-    } catch {}
-  }, [idempotencyKey, cardPaid, cart, cashPaid, dueDate, paymentMethods, paymentStatus, storeId, supplierId, transferPaid, cashSource, cashHolderId, fundingOwnerId, draftStorageKey, supplierInvoiceNumber, additionalCost, additionalCostTreatment, additionalCostNote, purchaseDiscountPercent, receiptDocumentType]);
+      if (!writeScopedPurchaseDraft(scope, idempotencyKey, selectedTillId, draft)) setDraftProblem('Could not save this draft on this device. Reopen the purchase before submitting.');
+      else if (legacyRaw.current && localStorage.getItem(draftStorageKey) === legacyRaw.current) {
+        localStorage.removeItem(draftStorageKey); legacyRaw.current = null;
+      }
+    } catch { setDraftProblem('Could not save this draft on this device.'); }
+  }, [draftReady, draftProblem, scope, idempotencyKey, cardPaid, cart, cashPaid, dueDate, paymentMethods, paymentStatus, supplierId, transferPaid, cashSource, cashHolderId, fundingOwnerId, supplierInvoiceNumber, additionalCost, additionalCostTreatment, additionalCostNote, purchaseDiscountPercent, receiptDocumentType, selectedTillId, productId, unitId, qtyInput, unitCostInput, productionDate, expiryDate, qtyDrafts, costDrafts, draftStorageKey, openTills]);
 
   useEffect(() => {
-    if (!draftReadyRef.current) return;
+    if (!draftReady) return;
     const hasUnsavedPurchase =
       cart.length > 0 ||
       supplierInvoiceNumber || additionalCost || additionalCostNote ||
@@ -346,7 +372,7 @@ export default function PurchaseFormClient({
     };
     window.addEventListener('beforeunload', handleBeforeUnload);
     return () => window.removeEventListener('beforeunload', handleBeforeUnload);
-  }, [cardPaid, cart.length, cashPaid, dueDate, paymentStatus, supplierId, transferPaid, supplierInvoiceNumber, additionalCost, additionalCostNote]);
+  }, [draftReady, cardPaid, cart.length, cashPaid, dueDate, paymentStatus, supplierId, transferPaid, supplierInvoiceNumber, additionalCost, additionalCostNote]);
 
   // Keep productSearch display in sync when productId changes programmatically
   useEffect(() => {
@@ -377,6 +403,7 @@ export default function PurchaseFormClient({
   // When product/unit changes, default to pack unit if available
   useEffect(() => {
     if (!selectedProduct) return;
+    if (restoringLine.current) { restoringLine.current = false; return; }
     const pack = selectedProduct.units.find((u) => !u.isBaseUnit && u.conversionToBase > 1);
     if (pack && unitId !== pack.id && !cart.length) {
       setUnitId(pack.id);
@@ -631,6 +658,16 @@ export default function PurchaseFormClient({
   const effectivePaid = paymentStatus === 'PAID' && totalPaid === 0 ? totals.total : totalPaid;
   const supplierRequired = creditPurchaseRequiresSupplier(paymentStatus, effectivePaid, totals.total);
   const missingRequiredSupplier = supplierRequired && !supplierId;
+  const saveProblem = !draftReady ? 'Restoring draft…'
+    : draftProblem || (cart.length === 0 ? 'Add an item to the purchase.'
+      : overpay ? 'Reduce the payment to the purchase total.'
+      : missingRequiredSupplier ? 'Choose a supplier for the amount owing.'
+      : paymentStatus === 'PAID' && totalPaid !== totals.total ? 'Enter the full payment amount.'
+      : paymentStatus === 'PART_PAID' && (totalPaid <= 0 || totalPaid >= totals.total) ? 'Enter the part-payment amount.'
+      : cashPaidPence > 0 && cashSource === 'TILL' && !selectedTillId ? 'Choose an open till or another cash source.'
+      : cashPaidPence > 0 && cashSource === 'BUSINESS_CASH' && !cashHolderId ? 'Choose who holds the business cash.'
+      : cashPaidPence > 0 && cashSource.startsWith('OWNER_') && !fundingOwnerId ? 'Choose the owner providing the money.'
+      : discountPricing.error || '');
 
   const togglePaymentMethod = (method: PaymentMethod) => {
     const exists = paymentMethods.includes(method);
@@ -649,33 +686,12 @@ export default function PurchaseFormClient({
   };
 
   const discardDraft = () => {
-    setProductId('');
-    setUnitId('');
-    setQtyInput('');
-    setUnitCostInput('');
-    setUnitCostTouched(false);
-    clearPurchaseOperationKey(storeId);
-    setIdempotencyKey(readOrCreatePurchaseOperationKey(storeId));
-    setPurchaseDiscountPercent('');
-    setReceiptDocumentType('INVOICE');
-    setSupplierId('');
-    setCart([]);
-    setQtyDrafts({});
-    setCostDrafts({});
-    setPaymentMethods(['CASH']);
-    setPaymentStatus('UNPAID');
-    setDueDate('');
-    setCashPaid('');
-    setCardPaid('');
-    setTransferPaid('');
-    setDraftNotice(null);
-    try {
-      window.localStorage.removeItem(draftStorageKey);
-    } catch {}
+    resetPurchaseForm();
   };
 
   return (
     <div className="mt-4 space-y-6">
+      {draftProblem ? <div role="alert" className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">{draftProblem}</div> : null}
       {draftNotice ? (
         <div className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -806,11 +822,19 @@ export default function PurchaseFormClient({
       </div>
 
       <form action={async data => {
+        if (submittingRef.current || !draftReady || draftProblem) return;
+        try {
+          if (readScopedPurchaseDraft<PurchaseDraft>(scope)?.id !== idempotencyKey) { setSubmitError('Draft not saved on this device. Reopen the purchase before submitting.'); return; }
+        } catch { setSubmitError('Draft storage unavailable. Reopen the purchase before submitting.'); return; }
         submittingRef.current = true;
         setSubmitError(null);
         try { const result = await createPurchaseAction(data); if (result && !result.success) { setSubmitError(result.error); submittingRef.current = false; } }
-        catch (error) { if (!(error && typeof error === 'object' && 'digest' in error && String(error.digest).startsWith('NEXT_REDIRECT'))) submittingRef.current = false; throw error; }
-      }} className="space-y-6">
+        catch (error) {
+          if (error && typeof error === 'object' && 'digest' in error && String(error.digest).startsWith('NEXT_REDIRECT')) throw error;
+          submittingRef.current = false;
+          setSubmitError('Could not confirm the purchase. Keep this draft and retry with the same details.');
+        }
+      }} className="space-y-6 max-md:pb-32">
         {submitError ? <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-red-800">{submitError}</div> : null}
         <input type="hidden" name="storeId" value={storeId} />
         <input type="hidden" name="idempotencyKey" value={idempotencyKey} />
@@ -818,7 +842,7 @@ export default function PurchaseFormClient({
         <input type="hidden" name="cashPaid" value={Math.max(0, cashPaidPence)} />
         <input type="hidden" name="cardPaid" value={Math.max(0, cardPaidPence)} />
         <input type="hidden" name="transferPaid" value={Math.max(0, transferPaidPence)} />
-        {paymentStatus !== 'UNPAID' && cashSource === 'TILL' && openTills.length === 1 ? <input type="hidden" name="tillId" value={openTills[0]!.tillId} /> : null}
+        {paymentStatus !== 'UNPAID' && cashSource === 'TILL' && openTills.length === 1 && selectedTillId === openTills[0].tillId ? <input type="hidden" name="tillId" value={selectedTillId} /> : null}
 
         <div className="rounded-2xl border border-black/5 bg-black/[0.02] p-4 sm:p-5">
           <div className="mb-4 flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
@@ -1296,16 +1320,19 @@ export default function PurchaseFormClient({
             {cashSource === 'BUSINESS_CASH' ? <><label className="label mt-2">Who holds the business cash?</label><select name="cashHolderId" className="input" required value={cashHolderId} onChange={event => setCashHolderId(event.target.value)}><option value="">Select person…</option>{cashPeople.map(person => <option key={person.id} value={person.id}>{person.name} — {formatMoney(person.balancePence, currency)}</option>)}</select><Link className="mt-2 block text-sm underline" href={`/purchases/cash?storeId=${storeId}`}>Record a cash handover or return</Link></> : null}
             {cashSource.startsWith('OWNER_') ? <><label className="label mt-2">Owner providing the money</label><select name="fundingOwnerId" className="input" required value={fundingOwnerId} onChange={event => setFundingOwnerId(event.target.value)}><option value="">Select owner…</option>{cashPeople.filter(person => person.role === 'OWNER').map(person => <option key={person.id} value={person.id}>{person.name}</option>)}</select><p className="mt-1 text-xs text-black/50">Paid directly by the owner. No money is taken from the till.</p></> : null}
           </div> : null}
-          {paymentStatus !== 'UNPAID' && hasMethod('CASH') && cashSource === 'TILL' && openTills.length !== 1 ? (
+          {paymentStatus !== 'UNPAID' && hasMethod('CASH') && cashSource === 'TILL' && (openTills.length !== 1 || selectedTillId !== openTills[0]?.tillId) ? (
             <div>
               <label className="label">Till (cash from this drawer)</label>
               <select
                 className="input"
                 name="tillId"
                 required={openTills.length > 0}
-                defaultValue=""
+                value={selectedTillId}
+                onChange={event => setSelectedTillId(event.target.value)}
               >
-                {openTills.length === 0 ? (
+                {selectedTillId && !openTills.some(till => till.tillId === selectedTillId) ? (
+                  <option value={selectedTillId}>Saved till (closed) — retry to confirm</option>
+                ) : openTills.length === 0 ? (
                   <option value="">No open till — open a till for cash</option>
                 ) : (
                   <>
@@ -1379,12 +1406,13 @@ export default function PurchaseFormClient({
           </div>
         ) : null}
 
-        <div className="flex flex-col gap-3 rounded-2xl border border-black/5 bg-white p-4 sm:flex-row sm:items-center sm:justify-between">
+        <div data-purchase-save-bar className="flex flex-col gap-2 rounded-2xl border border-black/5 bg-white p-3 max-md:fixed max-md:inset-x-0 max-md:bottom-[var(--mobile-bottom-nav-height)] max-md:z-40 max-md:rounded-none max-md:shadow-lg md:flex-row md:items-center md:justify-between">
           <div className="text-sm text-black/60">
             Ready to receive <span className="font-semibold text-ink">{cart.length}</span> line{cart.length === 1 ? '' : 's'} totaling{' '}
             <span className="font-semibold text-ink">{formatMoney(totals.total, currency)}</span>.
           </div>
-          <ReceivePurchaseButton disabled={cart.length === 0 || overpay || missingRequiredSupplier || Boolean(discountPricing.error)} />
+          {saveProblem ? <p role="status" className="text-xs text-amber-800">{saveProblem}</p> : null}
+          <ReceivePurchaseButton disabled={Boolean(saveProblem)} />
         </div>
       </form>
 

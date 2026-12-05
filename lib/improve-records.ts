@@ -185,7 +185,7 @@ export function buildImproveRecordsCandidates(
       explanation:
         'When new stock arrives, record the purchase so quantities, costs and supplier balances stay accurate.',
       actionLabel: 'Add a purchase',
-      href: '/purchases#record-purchase-form',
+      href: '/purchases?full=1#record-purchase-form',
       priority: snapshot.replenishmentWithoutPurchaseDetected ? 75 : 70,
     });
   }
