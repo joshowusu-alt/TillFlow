@@ -8,14 +8,15 @@ import { formatDateTime, formatMoney } from '@/lib/format';
 import { displayDocumentNumber } from '@/lib/reliability/walkthrough-contracts';
 import { MomoPendingQualification } from '@/components/MomoPendingQualification';
 import { pendingMomoReceipt } from '@/lib/payments/pending-momo-receipt';
+import { receivableDocumentBalance } from '@/lib/reports/receivables-balance';
 
 export const dynamic = 'force-dynamic';
 
 export default async function SaleDetailPage(props: { params: Promise<{ id: string }> }) {
   const params = await props.params;
-  const { business } = await requireBusiness();
+  const { business, user } = await requireBusiness();
   const invoice = await prisma.salesInvoice.findFirst({
-    where: { id: params.id, businessId: business.id },
+    where: { id: params.id, businessId: business.id, ...(user.role === 'CASHIER' ? { cashierUserId: user.id } : {}) },
     include: {
       lines: { include: { product: { select: { name: true } }, unit: { select: { name: true } } } },
       payments: { orderBy: { receivedAt: 'asc' } },
@@ -25,7 +26,7 @@ export default async function SaleDetailPage(props: { params: Promise<{ id: stri
   });
   if (!invoice) notFound();
 
-  const paidPence = invoice.payments.reduce((sum, payment) => sum + payment.amountPence, 0);
+  const document = receivableDocumentBalance(invoice);
 
   return (
     <div className="space-y-4">
@@ -33,7 +34,7 @@ export default async function SaleDetailPage(props: { params: Promise<{ id: stri
         title={displayDocumentNumber('invoice', invoice.transactionNumber, invoice.id)}
         subtitle={`Read-only sale detail · ${invoice.store.name}`}
         actions={
-          <Link className="btn-secondary text-xs" href="/sales">
+          <Link className="btn-secondary text-xs" href={user.role === 'CASHIER' ? '/my-sales' : '/sales'}>
             Back to sales
           </Link>
         }
@@ -50,8 +51,8 @@ export default async function SaleDetailPage(props: { params: Promise<{ id: stri
           />
         </div>
         <RemainingBalance
-          amountPence={invoice.totalPence}
-          paidPence={paidPence}
+          amountPence={document.paidPence + document.balancePence}
+          paidPence={document.paidPence}
           currency={business.currency}
         />
       </div>

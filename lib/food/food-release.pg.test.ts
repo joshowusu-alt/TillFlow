@@ -615,7 +615,7 @@ describePg('food release stress on throwaway Postgres', () => {
     expect(await onHand(dish.id)).toBe(1);
   });
 
-  it('keeps cash from a deleted sale out of another open drawer', async () => {
+  it('records a cash refund in the current open drawer after the original shift closes', async () => {
     const { createSalesReturn } = await import('@/lib/services/returns');
     const dish = await dishes.saveDish({ businessId, draft: draft({
       name: 'Cash reversal dish', startingPriceCedis: '20', stockMode: 'NOT_COUNTED',
@@ -637,8 +637,8 @@ describePg('food release stress on throwaway Postgres', () => {
         businessId, salesInvoiceId: sale.id, userId, type: 'VOID', ownerDelete: true,
         managerApprovedByUserId: userId, reasonCode: 'TEST_SALE',
       });
-      expect(await db.cashDrawerEntry.count({ where: { shiftId: otherShift.id } })).toBe(0);
-      expect(await db.cashDrawerEntry.count({ where: { businessId, referenceId: reversal.id } })).toBe(0);
+      expect(await db.cashDrawerEntry.count({ where: { shiftId: otherShift.id, referenceId: reversal.id, amountPence: -2000 } })).toBe(1);
+      expect(await db.cashDrawerEntry.count({ where: { businessId, referenceId: reversal.id } })).toBe(1);
       const journal = await db.journalEntry.findFirstOrThrow({
         where: { businessId, referenceType: 'SALES_RETURN', referenceId: reversal.id },
         include: { lines: { include: { account: true } } },
@@ -649,6 +649,7 @@ describePg('food release stress on throwaway Postgres', () => {
       await balanced(reversal.id);
     } finally {
       await db.shift.update({ where: { id: originalShift.id }, data: { status: 'OPEN', openKey: tillId, closedAt: null } });
+      await db.cashDrawerEntry.deleteMany({ where: { businessId, shiftId: otherShift.id } });
       await db.shift.delete({ where: { id: otherShift.id } });
       await db.till.delete({ where: { id: otherTill.id } });
     }

@@ -40,7 +40,7 @@ export async function recordCustomerPaymentAction(formData: FormData): Promise<v
 
     const invoiceId = formString(formData, 'invoiceId');
     const invoice = await prisma.salesInvoice.findFirst({
-      where: { id: invoiceId, businessId },
+      where: { id: invoiceId, businessId, ...(user.role === 'CASHIER' ? { cashierUserId: user.id } : {}) },
       select: { storeId: true },
     });
     if (!invoice) {

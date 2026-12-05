@@ -100,29 +100,12 @@ export async function createSalesReturnAction(formData: FormData): Promise<void>
       reason,
       managerApprovedByUserId: approvedByUserId,
       managerApprovalMode: approvalMode,
+      interactiveAudit: { userName: user.name ?? 'Unknown', userRole: user.role },
+      confirmTenderChange: formString(formData, 'confirmTenderChange') === '1',
       type
     });
 
     void sendVoidReturnAlert({ salesReturnId: salesReturn.id, businessId }).catch(() => {});
-
-    audit({
-      businessId,
-      userId: user.id,
-      userName: user.name,
-      userRole: user.role,
-      action: auditAction,
-      entity: 'SalesInvoice',
-      entityId: salesInvoiceId,
-      details: {
-        blocked: false,
-        type,
-        reasonCode,
-        reason,
-        refundAmountPence,
-        managerApprovedByUserId: approvedByUserId,
-        approvalMode,
-      },
-    });
 
     revalidatePosCatalog(businessId, salesReturn.storeId ?? undefined);
     revalidateTag('reports');
@@ -205,12 +188,11 @@ export async function deleteFoodSaleAction(invoiceId: string, reasonCode: string
     const returned = await createSalesReturn({
       businessId, salesInvoiceId: invoiceId, userId: user.id, type: 'VOID', ownerDelete: true,
       managerApprovedByUserId: user.id, managerApprovalMode: 'OWNER_DELETE', reasonCode, reason: note.trim() || null,
+      interactiveAudit: { userName: user.name ?? 'Unknown', userRole: user.role },
     });
     if (reasonCode === 'MISTAKE') {
       void sendVoidReturnAlert({ salesReturnId: returned.id, businessId }).catch(() => {});
     }
-    await audit({ businessId, userId: user.id, userName: user.name, userRole: user.role, action: 'SALE_VOID',
-      entity: 'SalesInvoice', entityId: invoiceId, details: { reasonCode, note: note.trim(), method: 'DELETE_SALE' } });
     revalidatePosCatalog(businessId, invoice.storeId);
     revalidateTag('reports');
     revalidateOwnerDashboardCache();

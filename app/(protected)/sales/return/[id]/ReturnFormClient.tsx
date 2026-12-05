@@ -11,6 +11,7 @@ type ReturnFormClientProps = {
   currency: string;
   isVoid: boolean;
   userRole?: string;
+  originalMethods?: string[];
 };
 
 export default function ReturnFormClient({
@@ -18,11 +19,14 @@ export default function ReturnFormClient({
   paid,
   currency,
   isVoid,
-  userRole
+  userRole,
+  originalMethods = []
 }: ReturnFormClientProps) {
   const isOwner = userRole === 'OWNER';
   const [showConfirm, setShowConfirm] = useState(false);
-  const [refundMethod, setRefundMethod] = useState('CASH');
+  const [refundMethod, setRefundMethod] = useState(originalMethods.length === 1 ? originalMethods[0] : 'CASH');
+  const tenderChanged = originalMethods.length !== 1 || originalMethods[0] !== refundMethod;
+  const [confirmedTenderChange, setConfirmedTenderChange] = useState(false);
   const [reasonCode, setReasonCode] = useState('');
   const [reason, setReason] = useState('');
   const [managerPin, setManagerPin] = useState('');
@@ -31,6 +35,10 @@ export default function ReturnFormClient({
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const handleOpenConfirm = () => {
+    if (!isVoid && tenderChanged && !confirmedTenderChange) {
+      setFormError('Confirm the change from the original payment method.');
+      return;
+    }
     if (!reasonCode) {
       setFormError('Select a reason code before continuing.');
       return;
@@ -52,13 +60,14 @@ export default function ReturnFormClient({
     formData.set('refundAmountPence', String(paid));
     formData.set('type', isVoid ? 'VOID' : 'RETURN');
     formData.set('refundMethod', refundMethod);
+    formData.set('confirmTenderChange', confirmedTenderChange ? '1' : '0');
     formData.set('reasonCode', reasonCode);
     formData.set('reason', reason);
     formData.set('managerPin', managerPin.trim());
     try {
       await createSalesReturnAction(formData);
     } catch {
-      setConfirmError('Something went wrong. Please try again.');
+      setConfirmError('Could not confirm the return. Check status before retrying. Reconnect if offline.');
       setIsSubmitting(false);
     }
   };
@@ -95,6 +104,7 @@ export default function ReturnFormClient({
               {confirmError && (
                 <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">
                   {confirmError}
+                  <a className="block underline font-semibold mt-2" href={`/sales/return/${invoiceId}`}>Check status</a>
                 </div>
               )}
             </div>
@@ -105,7 +115,7 @@ export default function ReturnFormClient({
                 onClick={handleSubmit}
                 disabled={isSubmitting}
               >
-                {isSubmitting ? 'Processing…' : isVoid ? 'Void Sale' : 'Confirm Return'}
+                {isSubmitting ? 'Processing…' : confirmError ? 'Retry same return' : isVoid ? 'Void Sale' : 'Confirm Return'}
               </button>
               <button
                 type="button"
@@ -126,13 +136,14 @@ export default function ReturnFormClient({
               <select
                 className="input"
                 value={refundMethod}
-                onChange={(e) => setRefundMethod(e.target.value)}
+                onChange={(e) => { setRefundMethod(e.target.value); setConfirmedTenderChange(false); }}
               >
                 <option value="CASH">Cash</option>
                 <option value="CARD">Card</option>
                 <option value="TRANSFER">Transfer</option>
                 <option value="MOBILE_MONEY">Mobile Money</option>
               </select>
+              {tenderChanged && <label className="mt-2 flex items-center gap-2 text-sm"><input type="checkbox" checked={confirmedTenderChange} onChange={event => setConfirmedTenderChange(event.target.checked)} /> Confirm refund from {originalMethods.join(' / ') || 'original tender'} to {refundMethod}</label>}
             </div>
             <div>
               <label className="label">Refund Amount</label>

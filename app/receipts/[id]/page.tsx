@@ -3,6 +3,7 @@ import InlinePaymentForm from '@/components/InlinePaymentForm';
 import { deletedSaleLabel, saleDeletionPreview } from '@/lib/food/sale-deletion';
 import { isFoodBusiness } from '@/lib/food/business';
 import { requireUser } from '@/lib/auth';
+import { receivableDocumentBalance } from '@/lib/reports/receivables-balance';
 import { prisma } from '@/lib/prisma';
 import ReceiptClient from './ReceiptClient';
 import { formatMixedUnit, getPrimaryPackagingUnit } from '@/lib/units';
@@ -191,7 +192,7 @@ export default async function ReceiptPage(props: { params: Promise<{ id: string 
           <Link className="btn-ghost text-xs" href={`/sales/amend/${invoice.id}`}>Amend</Link>
           {['UNPAID', 'PART_PAID'].includes(invoice.paymentStatus) && (
             <InlinePaymentForm invoiceId={invoice.id}
-              outstandingPence={invoice.totalPence - invoice.payments.reduce((sum, payment) => sum + payment.amountPence, 0)}
+              outstandingPence={receivableDocumentBalance(invoice).balancePence}
               currency={invoice.business.currency} type="customer" returnTo="/sales" />
           )}
         </>

@@ -14,7 +14,7 @@ import {
   upsertInventoryBalance
 } from './shared';
 import { getOpenCashShiftForPayment, recordCashDrawerEntryTx } from './cash-drawer';
-import { assertMoneyMovementTenantChain, lockSalesInvoiceForUpdate, lockPurchaseInvoiceForUpdate } from './money-idempotency';
+import { assertMoneyMovementTenantChain, lockSalesInvoiceForUpdate, lockPurchaseInvoiceForUpdate, findMoneyIdempotency, insertMoneyIdempotency, hashCanonicalParts, replayOrConflict, parseIdempotencyResult } from './money-idempotency';
 import { detectVoidFrequencyRisk } from './risk-monitor';
 import { measureServerOperation, PERFORMANCE_THRESHOLDS_MS } from '@/lib/observability';
 
@@ -64,6 +64,8 @@ export async function createSalesReturn(input: {
   /** Record an authorised refund liability; no money has left the business yet. */
   deferRefund?: boolean;
   ownerDelete?: boolean;
+  interactiveAudit?: { userName: string; userRole: string };
+  confirmTenderChange?: boolean;
 }) {
   return measureServerOperation(
     'action.sales-return.create',
@@ -92,6 +94,8 @@ async function createSalesReturnImpl(input: {
   /** Record an authorised refund liability; no money has left the business yet. */
   deferRefund?: boolean;
   ownerDelete?: boolean;
+  interactiveAudit?: { userName: string; userRole: string };
+  confirmTenderChange?: boolean;
 }) {
   const db = input.tx ?? prisma;
   const invoice = await db.salesInvoice.findFirst({
@@ -131,11 +135,23 @@ async function createSalesReturnImpl(input: {
   const existingReturn = await db.salesReturn.findUnique({
     where: { salesInvoiceId: invoice.id }
   });
-  if (existingReturn) throw new Error('Sale already returned');
+  if (existingReturn && !input.interactiveAudit) throw new Error('Sale already returned');
 
   const invoiceId = invoice.id;
+  // A full reversal is a single operation for the lifetime of an invoice.
+  const key = `sales-return:${invoiceId}`;
+  const payloadHash = hashCanonicalParts([input.businessId, invoiceId, input.userId, input.type, input.reasonCode ?? '', input.reason ?? '', input.type === 'VOID' ? '' : input.refundMethod ?? 'CASH', String(input.type === 'VOID' ? '' : input.refundAmountPence ?? ''), String(Boolean(input.ownerDelete)), String(Boolean(input.deferRefund))]);
   const execute = async (tx: Prisma.TransactionClient) => {
     await lockSalesInvoiceForUpdate(tx as any, input.businessId, invoiceId);
+    if (input.interactiveAudit) {
+      const replay = await findMoneyIdempotency(tx as any, input.businessId, key);
+      if (replay) {
+        replayOrConflict(replay, { payloadHash, commandKind: 'SALES_RETURN', entityId: invoiceId, entityIdKey: 'invoiceId' });
+        const saved = await tx.salesReturn.findUnique({ where: { salesInvoiceId: invoiceId } });
+        if (!saved || saved.id !== parseIdempotencyResult<{ returnId: string }>(replay.resultJson).returnId) throw new UserError('Return status requires reconciliation.');
+        return saved;
+      }
+    }
     const invoice = await tx.salesInvoice.findFirst({
       where: { id: invoiceId, businessId: input.businessId },
       include: { business: true, store: true, payments: true, lines: { include: { product: true } } },
@@ -167,6 +183,9 @@ async function createSalesReturnImpl(input: {
       }
     }
     const tenderMethods = confirmedTenderMethods(settled);
+    if (input.interactiveAudit && input.type === 'VOID' && !input.ownerDelete && totalPaid > 0) {
+      throw new UserError('A payment has been recorded. Refresh and confirm the refund before continuing.');
+    }
     if (input.type === 'VOID' && tenderMethods.length > 1) {
       throw new UserError(input.ownerDelete ? 'This sale was paid more than one way. Use Return instead.' : 'Use a return with an explicit refund method for a sale with mixed confirmed tender.');
     }
@@ -177,6 +196,10 @@ async function createSalesReturnImpl(input: {
     const refundMethod = input.type === 'VOID'
       ? (tenderMethods[0] ?? null)
       : input.refundMethod ?? 'CASH';
+    if (input.interactiveAudit && input.type === 'RETURN' && refundAmount > 0 &&
+      (tenderMethods.length !== 1 || tenderMethods[0] !== refundMethod) && !input.confirmTenderChange) {
+      throw new UserError('Confirm the change from the original payment method before refunding.');
+    }
     const pendingClearing = pending.filter(p => p.ledgerTreatment === RECEIPT_LEDGER_MOMO_CLEARING)
       .reduce((sum, p) => sum + p.amountPence, 0);
     const arReversal = invoice.totalPence - totalPaid - legacyPending - pendingClearing;
@@ -208,16 +231,15 @@ async function createSalesReturnImpl(input: {
     });
 
     if (refundAmount > 0 && refundMethod === 'CASH' && !input.deferRefund) {
-      const openShift = invoice.tillId && (!input.ownerDelete || invoice.shiftId)
-        ? await getOpenCashShiftForPayment(tx, {
-          businessId: invoice.businessId,
-          storeId: invoice.storeId,
-          tillId: invoice.tillId,
-          ...(input.ownerDelete ? { shiftId: invoice.shiftId } : {}),
-        })
-        : null;
-      if (!input.ownerDelete && !invoice.tillId) throw new UserError('Open till is required before recording a cash refund.');
-      if (!input.ownerDelete && !openShift) throw new UserError('Open shift is required before recording a cash refund.');
+      const openShifts = await tx.shift.findMany({
+        where: { userId: input.userId, status: 'OPEN', till: { active: true, storeId: invoice.storeId, store: { businessId: invoice.businessId } } },
+        select: { id: true, tillId: true },
+        orderBy: { openedAt: 'desc' },
+        take: 2,
+      });
+      if (openShifts.length > 1) throw new UserError('More than one open shift. Close the extra shift before refunding cash.');
+      const openShift = openShifts[0];
+      if (!openShift) throw new UserError('Open a shift to refund cash');
       if (openShift) {
         await assertMoneyMovementTenantChain(tx, {
           businessId: invoice.businessId,
@@ -301,6 +323,16 @@ async function createSalesReturnImpl(input: {
       lines: journalLines,
       prismaClient: tx as any
     });
+
+    if (input.interactiveAudit) {
+      await tx.auditLog.create({ data: {
+        businessId: input.businessId, userId: input.userId, userName: input.interactiveAudit.userName,
+        userRole: input.interactiveAudit.userRole, action: input.type === 'VOID' ? 'SALE_VOID' : 'SALE_RETURN',
+        entity: 'SalesInvoice', entityId: invoiceId, branchId: invoice.storeId,
+        details: JSON.stringify({ returnId: created.id, reasonCode: input.reasonCode, reason: input.reason, refundAmountPence: refundAmount, refundMethod, approvedBy: approvedBy.id, approvalMode: input.managerApprovalMode }),
+      } });
+      await insertMoneyIdempotency(tx as any, { businessId: input.businessId, key, payloadHash, commandKind: 'SALES_RETURN', resultJson: JSON.stringify({ invoiceId, returnId: created.id }) });
+    }
 
     // The closed parent blocks confirmation. Preserve the recorded receipt claim
     // so returned/void pending rows remain visible for investigation.

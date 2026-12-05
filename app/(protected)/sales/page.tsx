@@ -15,6 +15,7 @@ import { getBusinessStores } from '@/lib/services/stores';
 import { formatBusinessLocalDateKey, resolveBusinessTimeZone } from '@/lib/notifications/utils';
 import { localDateInstant } from '@/lib/reports/reporting-clock';
 import { MomoPendingQualification } from '@/components/MomoPendingQualification';
+import { receivableDocumentBalance } from '@/lib/reports/receivables-balance';
 
 const paymentLabels: Record<string, string> = { CASH: 'Cash', MOBILE_MONEY: 'MoMo', CARD: 'Card', TRANSFER: 'Transfer' };
 const statusLabels: Record<string, string> = { PAID: 'Paid', PART_PAID: 'Part paid', UNPAID: 'Unpaid' };
@@ -343,7 +344,7 @@ export default async function SalesPage(
                           {['UNPAID', 'PART_PAID'].includes(sale.paymentStatus) && (
                             <InlinePaymentForm
                               invoiceId={sale.id}
-                              outstandingPence={sale.totalPence - sale.payments.reduce((s, p) => s + p.amountPence, 0)}
+                              outstandingPence={receivableDocumentBalance(sale).balancePence}
                               currency={business.currency}
                               type="customer"
                               returnTo="/sales"

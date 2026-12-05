@@ -136,6 +136,22 @@ describePg('forward receipt ledger on isolated PostgreSQL',()=>{
   expect(receivableDocumentBalance(final).balancePence).toBe(2000);await assertBalanced();
  },30000);
 
+ it('serializes concurrent return and later payment, without duplicate financial postings',async()=>{
+  const {createSale}=await import('./sales');
+  const {recordCustomerPayment}=await import('./payments');
+  const invoice=await createSale({businessId,storeId,tillId,cashierUserId:userId,customerId,paymentStatus:'UNPAID',lines:[{productId,unitId,qtyInUnit:1}],payments:[]});
+  const input={businessId,salesInvoiceId:invoice.id,userId,managerApprovedByUserId:userId,reasonCode:'WRONG_ITEM',type:'RETURN' as const,refundAmountPence:0,interactiveAudit:{userName:'Fixture owner',userRole:'OWNER'}};
+  const results=await Promise.allSettled([reverse(input),recordCustomerPayment(businessId,invoice.id,[{method:'TRANSFER',amountPence:6000}],userId,{idempotencyKey:`return-race-${invoice.id}`})]);
+  expect(results.filter(result=>result.status==='fulfilled')).toHaveLength(1);
+  const saved=await prisma.salesInvoice.findUniqueOrThrow({where:{id:invoice.id},include:{payments:true,salesReturn:true}});
+  if(saved.salesReturn){
+   expect(saved.payments).toHaveLength(0);
+   expect((await reverse(input)).id).toBe(saved.salesReturn.id);
+   expect(await prisma.auditLog.count({where:{businessId,entityId:invoice.id,action:'SALE_RETURN'}})).toBe(1);
+  }else expect(saved.payments).toHaveLength(1);
+  await assertBalanced();
+ },30000);
+
  it('cash checkout VOID refunds cash and reverses the original COGS posting',async()=>{
   const {createSale}=await import('./sales');
   const invoice=await createSale({businessId,storeId,tillId,cashierUserId:userId,paymentStatus:'PAID',lines:[{productId,unitId,qtyInUnit:1}],payments:[{method:'CASH',amountPence:6000}]});

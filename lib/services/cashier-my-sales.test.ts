@@ -52,6 +52,9 @@ describe('cashier My Sales access', () => {
     expect(mySalesPage).toContain('Read-only');
     expect(receiptPage).toContain("user.role === 'CASHIER' && invoice.cashierUserId !== user.id");
     expect(receiptPage).toContain("user.role !== 'CASHIER' && !isReturned");
+    expect(read('app/(protected)/sales/[id]/page.tsx')).toContain("user.role === 'CASHIER' ? { cashierUserId: user.id }");
+    expect(read('app/actions/payments.ts')).toContain("user.role === 'CASHIER' ? { cashierUserId: user.id }");
+    expect(returnsAction).toContain("requireSelectedStoreContext(['MANAGER', 'OWNER'], sourceInvoice.storeId)");
   });
 
   it('uses a distinct My Sales route separate from My Shift', () => {

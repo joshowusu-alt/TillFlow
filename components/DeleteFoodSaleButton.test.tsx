@@ -18,8 +18,8 @@ it('offers Return instead of Delete sale for mixed confirmed payments', () => {
 });
 
 it.each([
-  ['OPEN', 'comes off Till 2’s cash.'],
-  ['CLOSED', 'comes off cash on hand (till already closed).'],
+  ['OPEN', 'comes out of your current open shift. Open a shift to refund cash.'],
+  ['CLOSED', 'comes out of your current open shift. Open a shift to refund cash.'],
 ])('explains which cash is reversed when the original shift is %s', (status, message) => {
   const preview = saleDeletionPreview({
     tillId: 'till2', shift: { status, tillId: 'till2', till: { active: true, name: 'Till 2' } },
