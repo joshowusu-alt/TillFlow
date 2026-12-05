@@ -1059,7 +1059,7 @@ export default function ShiftClient({
 
       {/* Close Shift Modal */}
       {showCloseModal && shiftToClose && (
-        <div className="overlay-shell fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/50">
+        <div className="overlay-shell fixed inset-0 z-[60] flex items-center justify-center overflow-y-auto bg-black/50">
           <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl my-auto">
             <form
               key={closeFormKey}

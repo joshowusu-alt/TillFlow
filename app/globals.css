@@ -642,6 +642,10 @@ html[data-pos-checkout-open] [data-pos-today-sales] {
   display: none !important;
 }
 
+html:has(.overlay-shell) .mobile-bottom-tab-bar {
+  display: none !important;
+}
+
 /* Tablet and desktop POS keep the previous layout: no bottom tab bar. */
 @media (min-width: 768px) {
   .mobile-bottom-tab-bar[data-pos-tabs='true'] {
@@ -677,6 +681,7 @@ html[data-keyboard-open] .app-shell-header .nav-trust-signout {
 }
 
 .overlay-shell {
+  overscroll-behavior: contain;
   padding-top: max(1rem, calc(env(safe-area-inset-top, 0px) + 0.5rem));
   padding-right: max(1rem, calc(env(safe-area-inset-right, 0px) + 0.5rem));
   padding-bottom: max(1rem, calc(env(safe-area-inset-bottom, 0px) + 0.5rem));
