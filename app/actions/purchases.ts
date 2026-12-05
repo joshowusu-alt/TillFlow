@@ -86,8 +86,7 @@ export async function createPurchaseAction(formData: FormData): Promise<ActionRe
     const idempotencyKey = formString(formData, 'idempotencyKey');
     if (paymentStatus === 'PAID' && cashPaid + cardPaid + transferPaid === 0 && lines.some(line => (line.unitCostPence ?? 0) > 0)) return err('Enter the amount paid using the selected payment method.');
     if (paymentStatus === 'UNPAID' && cashPaid + cardPaid + transferPaid > 0) return err('Choose Part paid or Paid when recording a payment.');
-    const paidTender = cashPaid + cardPaid + transferPaid > 0 || paymentStatus === 'PAID';
-    if (paidTender && !idempotencyKey) {
+    if (!idempotencyKey.trim()) {
       return err('This purchase form is out of date. Refresh the page and try again.');
     }
     const cashSource = (formString(formData, 'cashSource') || 'TILL') as PurchaseCashSource;
@@ -141,6 +140,7 @@ export async function createPurchaseAction(formData: FormData): Promise<ActionRe
         }
       | undefined;
     const params = new URLSearchParams({ created: '1' });
+    params.set('savedDraft', idempotencyKey.trim());
     if (summary) {
       params.set('linked', String(summary.linkedCount ?? 0));
       params.set('already', String(summary.alreadyLinkedCount ?? 0));

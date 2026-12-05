@@ -2,19 +2,22 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { changeNewQuickPurchaseItem, createQuickPurchaseProduct, saveQuickPurchase } from '@/app/actions/quick-purchases';
 import { formatMoney } from '@/lib/format';
 import { purchaseDiscountBps } from '@/lib/purchases/discounts';
+import { clearScopedPurchaseDraft, readScopedPurchaseDraft, writeScopedPurchaseDraft } from '@/lib/purchases/purchase-draft';
 import { QUICK_CASH_SOURCES, quickCashShortfallMessage, quickCost, quickMoney, quickPurchaseProblem, quickPurchaseTotal, type QuickCashSource, type QuickRow, type QuickPayment, type QuickProduct, type QuickUnit } from '@/lib/purchases/quick';
 
 type Choice = { id: string; name: string };
 type Props = {
+  businessId: string; actorId: string;
   storeId: string; products: QuickProduct[]; suppliers: Choice[]; units: QuickUnit[]; tills: Choice[];
   vatEnabled: boolean; photoRequired: boolean; role: string; businessCashPence: number;
 };
 const emptyRow = (key: number): QuickRow => ({ key, unitId: '', quantity: '', cost: '', expiry: '' });
+type QuickDraft = { rows: QuickRow[]; payment: QuickPayment; supplier: string; cashSource: QuickCashSource | ''; dueDate: string; invoice: string; discount: string; additionalCost: string };
 
 
 function SaveBar({ children }: { children: React.ReactNode }) {
@@ -88,12 +91,46 @@ export default function QuickPurchaseForm(props: Props) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const requestKey = useRef('');
+  const saving = useRef(false);
+  const scope = useMemo(() => ({ businessId: props.businessId, storeId: props.storeId, actorId: props.actorId, kind: 'quick' as const }), [props.businessId, props.storeId, props.actorId]);
+  const [draftReady, setDraftReady] = useState(false);
+  const [draftProblem, setDraftProblem] = useState('');
+  const [draftRestored, setDraftRestored] = useState(false);
   const [result, setResult] = useState<{ id: string; total: number; cashSource?: QuickCashSource; tillUsed: boolean }>();
   const [itemError, setItemError] = useState('');
   const [newRows, setNewRows] = useState<Set<number>>(new Set());
   const [change, setChange] = useState<{ row: number; unitId: string; resell: boolean; sellingPrice: string }>();
   const [creating, setCreating] = useState(false);
   const [quantityFocusRow, setQuantityFocusRow] = useState<number>();
+  useEffect(() => {
+    try {
+      const draft = readScopedPurchaseDraft<QuickDraft>(scope);
+      if (draft) {
+        requestKey.current = draft.id;
+        const data = draft.data;
+        if (!Array.isArray(data.rows) || data.rows.some(row => row.product && !props.products.some(product => product.id === row.product?.id && product.units.some(unit => unit.id === row.unitId)))) {
+          setDraftProblem('Some draft items are no longer available. Review this draft before submitting.');
+          return;
+        }
+        setRows(data.rows); nextKey.current = Math.max(0, ...data.rows.map(row => row.key)) + 1;
+        setPayment(data.payment); setSupplier(data.supplier); setTill(draft.tillId);
+        setCashSource(data.cashSource); setDueDate(data.dueDate); setInvoice(data.invoice);
+        setDiscount(data.discount); setAdditionalCost(data.additionalCost);
+        setDraftRestored(true);
+      }
+    } catch { setDraftProblem('Draft storage could not be read. Your purchase has not been submitted.'); }
+    finally { setDraftReady(true); }
+    // Route keys remount this form on a business, branch or user change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scope]);
+  useEffect(() => {
+    if (!draftReady || draftProblem || result) return;
+    if (!requestKey.current && !rows.some(row => row.product || row.quantity || row.cost) && !supplier && !invoice && !discount && !additionalCost && !dueDate && payment === 'Cash' && !cashSource && till === (props.tills.length === 1 ? props.tills[0].id : '')) return;
+    requestKey.current ||= crypto.randomUUID();
+    if (!writeScopedPurchaseDraft(scope, requestKey.current, till, { rows, payment, supplier, cashSource, dueDate, invoice, discount, additionalCost })) {
+      setDraftProblem('Could not save this draft on this device. Reopen the purchase before submitting.');
+    }
+  }, [draftReady, draftProblem, result, scope, rows, payment, supplier, till, cashSource, dueDate, invoice, discount, additionalCost, props.tills]);
   useEffect(() => {
     if (quantityFocusRow === undefined || creating) return;
     document.getElementById('qty-' + quantityFocusRow)?.focus();
@@ -152,20 +189,25 @@ export default function QuickPurchaseForm(props: Props) {
   };
 
   async function save() {
-    if (busy || creating || change) return;
+    if (saving.current || busy || creating || change || !draftReady || draftProblem) return;
     if (problem) return highlight(problem);
+    requestKey.current ||= crypto.randomUUID();
+    if (!writeScopedPurchaseDraft(scope, requestKey.current, till, { rows, payment, supplier, cashSource, dueDate, invoice, discount, additionalCost })) {
+      setDraftProblem('Could not save this draft on this device. Reopen the purchase before submitting.');
+      return;
+    }
+    saving.current = true;
     setBusy(true);
     setError('');
     setProblemId('');
     try {
-      requestKey.current ||= crypto.randomUUID();
       const saved = await saveQuickPurchase({
         storeId: props.storeId, supplierId: supplier, tillId: till, payment,
         supplierInvoiceNumber: invoice, dueDate, cashSource,
         discount, additionalCost, document: '', key: requestKey.current,
         rows: selected.map(row => ({ productId: row.product!.id, unitId: row.unitId, quantity: row.quantity, cost: row.cost, expiry: row.expiry })),
       });
-      if (saved.success) setResult(saved.data);
+      if (saved.success) { clearScopedPurchaseDraft(scope, requestKey.current); setResult(saved.data); }
       else {
         if (saved.error === shortfallMessage) highlight({ id: 'quick-business-cash', message: saved.error });
         setError(saved.error);
@@ -173,6 +215,7 @@ export default function QuickPurchaseForm(props: Props) {
     } catch {
       setError('Could not confirm the purchase. Try Save purchase again.');
     } finally {
+      saving.current = false;
       setBusy(false);
     }
   }
@@ -188,6 +231,8 @@ export default function QuickPurchaseForm(props: Props) {
     setDiscount('');
     setAdditionalCost('');
     requestKey.current = '';
+    setDraftRestored(false);
+    setDraftProblem('');
     const updates = new Map<string, QuickProduct>();
     for (const row of selected) {
       const product = updates.get(row.product!.id) ?? row.product!;
@@ -217,6 +262,8 @@ export default function QuickPurchaseForm(props: Props) {
   </div>;
 
   return <div className="space-y-4">
+    {draftRestored ? <p role="status" className="rounded-xl bg-emerald-50 p-3 text-sm">Purchase draft restored on this device.</p> : null}
+    {draftProblem ? <p role="alert" className="rounded-xl bg-amber-50 p-3 text-sm">{draftProblem}</p> : null}
     <fieldset disabled={busy} className="min-w-0 space-y-4">
     <header className="flex items-start justify-between gap-3">
       <div><h1 className="text-2xl font-semibold">Record purchase</h1><p className="mt-1 text-black/65">What did you buy?</p></div>
@@ -363,8 +410,8 @@ export default function QuickPurchaseForm(props: Props) {
     </fieldset>
     <SaveBar>
       <p className="font-semibold">{selected.length} {selected.length === 1 ? 'item' : 'items'} · {formatMoney(total)}</p>
-      <button type="button" className="btn-primary min-h-12 grow justify-center sm:grow-0" onClick={save} disabled={busy || creating || Boolean(change)}>
-        {busy ? 'Saving…' : problem?.message ?? 'Save purchase'}
+      <button type="button" className="btn-primary min-h-12 grow justify-center sm:grow-0" onClick={save} disabled={busy || creating || Boolean(change) || !draftReady || Boolean(draftProblem)}>
+        {busy ? 'Saving…' : draftProblem ? 'Reopen purchase to continue' : !draftReady ? 'Restoring draft…' : creating ? 'Adding item…' : change ? 'Finish editing item' : problem?.message ?? 'Save purchase'}
       </button>
       {error && (!problemId || (problemId === problem?.id && !selected.length) || (error === shortfallMessage && !problem && payment === 'Cash' && cashSource === 'BUSINESS_CASH')) && <p className="w-full text-sm font-medium text-red-700" role="alert">{error}</p>}
     </SaveBar>

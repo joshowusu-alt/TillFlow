@@ -22,30 +22,30 @@ describe('Purchase form reset after completion', () => {
     const clearer = read('components/purchases/PurchaseDraftClearer.tsx');
 
     expect(detailPage).toContain('PurchaseDraftClearer');
-    expect(detailPage).toContain("active={searchParams?.created === '1'}");
-    expect(clearer).toContain('clearPurchaseDraft(storeId)');
-    expect(clearer).toContain('clearPurchaseOperationKey(storeId)');
+    expect(detailPage).toContain('savedDraftId={savedDraftId}');
+    expect(detailPage).toContain('receipt.resultJson');
+    expect(clearer).toContain('clearScopedPurchaseDraft');
   });
 
   it('purchase form resets fields when returning with created flag', () => {
     const form = read('app/(protected)/purchases/PurchaseFormClient.tsx');
 
     expect(form).toContain('resetPurchaseForm');
-    expect(form).toContain("searchParams?.get('created')");
+    expect(form).not.toContain("searchParams?.get('created')");
     expect(form).toContain('resetPurchaseForm();');
     expect(form).toContain('setCart([])');
     expect(form).toContain("setSupplierId('')");
     expect(form).toContain("setPaymentStatus('UNPAID')");
-    expect(form).toContain('readOrCreatePurchaseOperationKey');
-    expect(form).toContain('clearPurchaseOperationKey');
-    expect(form).toContain('setIdempotencyKey(parsed.idempotencyKey)');
+    expect(form).toContain('readScopedPurchaseDraft');
+    expect(form).toContain('clearScopedPurchaseDraft');
+    expect(form).toContain('setIdempotencyKey(restoredId)');
   });
 
   it('incomplete purchase drafts still persist in localStorage', () => {
     const form = read('app/(protected)/purchases/PurchaseFormClient.tsx');
 
     expect(form).toContain('Draft restored');
-    expect(form).toContain('window.localStorage.setItem(draftStorageKey');
+    expect(form).toContain('writeScopedPurchaseDraft');
     expect(form).toContain('hasDraft');
   });
 

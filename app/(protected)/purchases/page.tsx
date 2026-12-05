@@ -366,7 +366,9 @@ export default async function PurchasesPage(
               <p className="mt-4 text-sm text-amber-800">Select a branch before recording a purchase.</p>
             ) : (
             <PurchaseFormClient
-              key={searchParams?.created ?? 'default'}
+              key={`${business.id}:${selectedStoreId}:${user.id}`}
+              businessId={business.id}
+              actorId={user.id}
               storeId={selectedStoreId}
               currency={business.currency}
               vatEnabled={business.vatEnabled}

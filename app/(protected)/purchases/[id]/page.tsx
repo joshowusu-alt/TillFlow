@@ -32,6 +32,7 @@ export default async function PurchaseInvoicePage(
       error?: string;
       edit?: string;
       created?: string;
+      savedDraft?: string;
       linked?: string;
       already?: string;
       left?: string;
@@ -41,7 +42,7 @@ export default async function PurchaseInvoicePage(
 ) {
   const searchParams = await props.searchParams;
   const params = await props.params;
-  const { business, store: operationalStore } = await requireBusinessAndOptionalStore(['MANAGER', 'OWNER']);
+  const { business, store: operationalStore, user } = await requireBusinessAndOptionalStore(['MANAGER', 'OWNER']);
   if (!business) return <div className="card p-6">Seed data missing.</div>;
 
   const invoice = await prisma.purchaseInvoice.findFirst({
@@ -74,6 +75,13 @@ export default async function PurchaseInvoicePage(
   });
 
   if (!invoice) return <div className="card p-6">Invoice not found.</div>;
+  let savedDraftId: string | undefined;
+  if (searchParams?.created === '1' && typeof searchParams.savedDraft === 'string' && searchParams.savedDraft.length <= 128) {
+    const receipt = await prisma.moneyIdempotency.findUnique({ where: { businessId_key: { businessId: business.id, key: searchParams.savedDraft } } });
+    if (receipt?.commandKind === 'PURCHASE_CREATE') {
+      try { if (JSON.parse(receipt.resultJson).invoiceId === invoice.id) savedDraftId = receipt.key; } catch {}
+    }
+  }
 
   // Payments are only offered when the operational branch is the invoice's branch,
   // and the tills offered are that branch's open tills. Viewing is unaffected.
@@ -126,7 +134,7 @@ export default async function PurchaseInvoicePage(
 
   return (
     <div className="space-y-6">
-      <PurchaseDraftClearer storeId={invoice.storeId} active={searchParams?.created === '1'} />
+      <PurchaseDraftClearer businessId={business.id} storeId={invoice.storeId} actorId={user.id} savedDraftId={savedDraftId} />
       <PageHeader
         title={displayDocumentNumber('purchase', invoice.transactionNumber, invoice.id)}
         subtitle={invoice.supplier ? `Supplier: ${invoice.supplier.name}` : 'No supplier linked'}

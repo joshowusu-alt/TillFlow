@@ -1,5 +1,51 @@
 export const PURCHASE_DRAFT_VERSION = 1;
 
+export type PurchaseDraftScope = { businessId: string; storeId: string; actorId: string; kind: 'full' | 'quick' };
+type DraftPointer = { id: string; tillId: string };
+const scopeKey = (scope: PurchaseDraftScope) => ['tillflow:purchase-draft:v2', scope.businessId, scope.storeId, scope.actorId, scope.kind].map(encodeURIComponent).join(':');
+const pointerKey = (scope: PurchaseDraftScope) => scopeKey(scope) + ':active';
+const recordKey = (scope: PurchaseDraftScope, pointer: DraftPointer) => scopeKey(scope) + ':' + encodeURIComponent(pointer.tillId) + ':' + encodeURIComponent(pointer.id);
+
+function readPointer(scope: PurchaseDraftScope): DraftPointer | null {
+  const raw = localStorage.getItem(pointerKey(scope));
+  if (!raw) return null;
+  const parsed = JSON.parse(raw) as DraftPointer;
+  if (typeof parsed.id !== 'string' || !parsed.id || typeof parsed.tillId !== 'string') throw new Error('Invalid purchase draft');
+  return parsed;
+}
+
+export function readScopedPurchaseDraft<T>(scope: PurchaseDraftScope): { id: string; tillId: string; data: T } | null {
+  const pointer = readPointer(scope);
+  if (!pointer) return null;
+  const raw = localStorage.getItem(recordKey(scope, pointer));
+  if (!raw) throw new Error('Purchase draft is missing');
+  return { ...pointer, data: JSON.parse(raw) as T };
+}
+
+/** Store the exact retry identity before submitting. Never replace another active draft. */
+export function writeScopedPurchaseDraft<T>(scope: PurchaseDraftScope, id: string, tillId: string, data: T): boolean {
+  try {
+    const previous = readPointer(scope);
+    if (previous && previous.id !== id) return false;
+    const next = { id, tillId };
+    localStorage.setItem(recordKey(scope, next), JSON.stringify(data));
+    localStorage.setItem(pointerKey(scope), JSON.stringify(next));
+    if (previous && previous.tillId !== next.tillId) localStorage.removeItem(recordKey(scope, previous));
+    return true;
+  } catch { return false; }
+}
+
+/** A stale receipt or tab cannot remove a newer draft. */
+export function clearScopedPurchaseDraft(scope: PurchaseDraftScope, savedId: string): boolean {
+  try {
+    const pointer = readPointer(scope);
+    if (!pointer || pointer.id !== savedId) return false;
+    localStorage.removeItem(recordKey(scope, pointer));
+    localStorage.removeItem(pointerKey(scope));
+    return true;
+  } catch { return false; }
+}
+
 export function getPurchaseDraftStorageKey(storeId: string) {
   return `tillflow:purchase-draft:${storeId}`;
 }

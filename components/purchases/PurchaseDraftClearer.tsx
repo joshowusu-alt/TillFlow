@@ -1,21 +1,24 @@
 'use client';
 
 import { useEffect } from 'react';
-import { clearPurchaseDraft, clearPurchaseOperationKey } from '@/lib/purchases/purchase-draft';
+import { clearScopedPurchaseDraft } from '@/lib/purchases/purchase-draft';
 
 /** Clears a completed purchase draft once the server confirms creation. */
 export default function PurchaseDraftClearer({
   storeId,
-  active,
+  businessId,
+  actorId,
+  savedDraftId,
 }: {
   storeId: string;
-  active: boolean;
+  businessId: string;
+  actorId: string;
+  savedDraftId?: string;
 }) {
   useEffect(() => {
-    if (!active || !storeId) return;
-    clearPurchaseDraft(storeId);
-    clearPurchaseOperationKey(storeId);
-  }, [active, storeId]);
+    if (!savedDraftId || !storeId) return;
+    clearScopedPurchaseDraft({ businessId, storeId, actorId, kind: 'full' }, savedDraftId);
+  }, [savedDraftId, storeId, businessId, actorId]);
 
   return null;
 }

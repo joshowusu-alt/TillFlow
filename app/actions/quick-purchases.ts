@@ -157,9 +157,12 @@ export async function saveQuickPurchase(input: {
         where: { storeId, store: { businessId }, active: true, shifts: { some: { status: 'OPEN' } } },
         select: { id: true },
       });
-      if (openTills.length) {
-        tillId = openTills.find(till => till.id === input.tillId)?.id ??
-          (openTills.length === 1 ? openTills[0]?.id : undefined);
+      if (input.tillId) {
+        // Preserve the exact tender on retry, even if the till has since closed.
+        // createPurchase validates the branch and open shift for new writes.
+        tillId = input.tillId;
+      } else if (openTills.length) {
+        tillId = openTills.length === 1 ? openTills[0]?.id : undefined;
         if (!tillId) return err('Choose which till you paid from');
       } else {
         if (input.cashSource !== 'OWNER_CAPITAL' && input.cashSource !== 'BUSINESS_CASH') {

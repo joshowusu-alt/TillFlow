@@ -50,7 +50,7 @@ export default async function QuickPurchasePage() {
   }));
 
   return <main className="mx-auto max-w-xl pb-40">
-    <QuickPurchaseForm storeId={storeId} products={products} suppliers={suppliers} units={units} tills={tills}
+    <QuickPurchaseForm key={`${business.id}:${storeId}:${user.id}`} businessId={business.id} actorId={user.id} storeId={storeId} products={products} suppliers={suppliers} units={units} tills={tills}
       role={user.role} businessCashPence={businessCashPence} vatEnabled={business.vatEnabled} photoRequired={business.requirePurchasePhoto} />
     <Link className="mt-6 inline-block text-sm underline" href={'/purchases?full=1&storeId=' + encodeURIComponent(storeId) + '#record-purchase-form'}>Use full purchase form</Link>
   </main>;
