@@ -37,6 +37,14 @@ it('adds an explicitly selected product to the blank cart', () => {
   fireEvent.click(screen.getByRole('button', { name: 'Add line' }));
   expect(JSON.parse((document.querySelector('input[name="cart"]') as HTMLInputElement).value)).toMatchObject([{productId:'Y', qtyInUnit:2, unitCostInput:'80'}]);
 });
+
+it('finds an alternate barcode in product search and explains an empty cart', () => {
+  mount();
+  expect(screen.getByRole('button', { name: 'Record purchase' })).toBeDisabled();
+  expect(screen.getByText('Add an item to the purchase.')).toBeVisible();
+  fireEvent.change(screen.getByPlaceholderText('Type to search product…'), { target: { value: 'ALT-Y' } });
+  expect(screen.getByRole('button', { name: /Book A · Publisher Y/ })).toBeVisible();
+});
 it('unknown scans open explicit creation and preserve the scanned identifier', () => {
   mount();
   const field = screen.getByLabelText('Scan with USB/Bluetooth reader');

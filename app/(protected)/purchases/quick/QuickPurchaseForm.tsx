@@ -42,7 +42,7 @@ function SaveBar({ children }: { children: React.ReactNode }) {
     };
   }, [mounted]);
   return mounted ? createPortal(
-    <div ref={bar} className="fixed inset-x-0 bottom-[var(--mobile-bottom-nav-height)] lg:bottom-0 z-[60] border-t bg-white px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-lg">
+    <div ref={bar} data-purchase-save-bar className="fixed inset-x-0 bottom-[var(--mobile-bottom-nav-height)] lg:bottom-0 z-40 border-t bg-white px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-lg">
       <div className="mx-auto flex max-w-xl flex-wrap items-center justify-between gap-2">{children}</div>
     </div>, document.body
   ) : null;
@@ -54,7 +54,8 @@ function ItemPicker({ row, products, choose, add }: {
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState(false);
   const search = query.trim().toLowerCase();
-  const matches = products.filter(product => product.name.toLowerCase().includes(search)).slice(0, 12);
+  const matchesCode = (product: QuickProduct) => [product.barcode, ...(product.additionalBarcodes ?? [])].some(code => code?.toLowerCase() === search);
+  const matches = products.filter(product => matchesCode(product) || product.name.toLowerCase().includes(search)).slice(0, 12);
   return <div className="relative" onBlur={event => {
     if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
   }}>
@@ -63,7 +64,7 @@ function ItemPicker({ row, products, choose, add }: {
       value={open ? query : row.product?.name ?? query} onFocus={() => { setQuery(''); setOpen(true); }}
       onChange={event => { setQuery(event.target.value); setOpen(true); }} />
     {open && <ul className="absolute z-10 mt-1 max-h-52 w-full overflow-auto rounded-xl border bg-white shadow-lg">
-      {search && !products.some(product => product.name.trim().toLowerCase() === search) && <li><button type="button" className="min-h-11 w-full px-3 text-left underline"
+      {search && !products.some(product => matchesCode(product) || product.name.trim().toLowerCase() === search) && <li><button type="button" className="min-h-11 w-full px-3 text-left underline"
         onMouseDown={event => event.preventDefault()}
         onClick={() => { add(query.trim()); setOpen(false); }}>+ Add &quot;{query.trim()}&quot; as new item</button></li>}
       {matches.map(product => <li key={product.id}><button type="button" className="min-h-11 w-full px-3 text-left hover:bg-black/5"

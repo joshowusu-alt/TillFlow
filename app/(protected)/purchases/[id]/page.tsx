@@ -16,7 +16,7 @@ import RemainingBalance from '@/components/RemainingBalance';
 import SupplierPaymentForm from '@/components/SupplierPaymentForm';
 import { displayDocumentNumber } from '@/lib/reliability/walkthrough-contracts';
 import { payableDocumentBalance } from '@/lib/reports/payables-balance';
-import { purchaseStatus, purchasePaymentMethod } from '@/lib/purchases/presentation';
+import { purchaseStatus, purchaseStatusClass, purchasePaymentMethod } from '@/lib/purchases/presentation';
 
 function paymentMethodLabel(payment: { method: string; reference?: string | null }) {
   if (payment.reference?.startsWith('funding:1000.HOLD.')) return 'Cash — business cash held outside the till';
@@ -220,7 +220,7 @@ export default async function PurchaseInvoicePage(
         </div>
         <div className="space-y-1">
           <div className="text-xs uppercase tracking-wider text-black/40">Status</div>
-          <span className="pill bg-black/5 text-black/60">{purchaseStatus(invoice, now)}</span>
+          <span className={purchaseStatusClass(purchaseStatus(invoice, now))}>{purchaseStatus(invoice, now)}</span>
         </div>
         <div className="space-y-1">
           <div className="text-xs uppercase tracking-wider text-black/40">Business</div>

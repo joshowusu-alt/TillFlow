@@ -8,7 +8,6 @@ describe('purchases page polish', () => {
   const menuSrc = readFileSync(join(process.cwd(), 'app/(protected)/purchases/PurchaseRowMenu.tsx'), 'utf8');
   const detailSrc = readFileSync(join(process.cwd(), 'app/(protected)/purchases/[id]/page.tsx'), 'utf8');
   const paymentSrc = readFileSync(join(process.cwd(), 'components/InlinePaymentForm.tsx'), 'utf8');
-  const btnSrc = readFileSync(join(process.cwd(), 'app/(protected)/purchases/RecordPurchaseButton.tsx'), 'utf8');
   const barcodeScanSrc = readFileSync(join(process.cwd(), 'components/BarcodeScanInput.tsx'), 'utf8');
 
   it('purchases page component exists', () => {
@@ -30,40 +29,37 @@ describe('purchases page polish', () => {
     expect(pageSrc).toContain('unpaidCount');
   });
 
-  it('receive stock details form does not have open attribute', () => {
-    expect(pageSrc).toContain('details-mobile');
-    expect(pageSrc).not.toContain('details-mobile" open>');
+  it('receive stock form and catalogue are only loaded on demand', () => {
+    expect(pageSrc).toContain('showFullPurchase && selectedStoreId ? prisma.product.findMany');
+    expect(pageSrc).toContain('{showFullPurchase && (');
   });
 
   it('record purchase CTA is clearly visible at the top of the page', () => {
-    expect(pageSrc).toContain('RecordPurchaseButton');
+    expect(pageSrc).toContain('>Record purchase</Link>');
   });
 
   it('record purchase CTA appears before recent purchases section', () => {
-    const ctaPos = pageSrc.indexOf('RecordPurchaseButton');
+    const ctaPos = pageSrc.indexOf('>Record purchase</Link>');
     const historyPos = pageSrc.indexOf('Recent purchases');
     expect(ctaPos).toBeGreaterThanOrEqual(0);
     expect(historyPos).toBeGreaterThanOrEqual(0);
     expect(ctaPos).toBeLessThan(historyPos);
   });
 
-  it('record-purchase-form id exists on the details wrapper', () => {
+  it('record-purchase-form id exists on the dedicated form section', () => {
     expect(pageSrc).toContain('id="record-purchase-form"');
   });
 
-  it('CTA is a client component that opens the details element', () => {
-    expect(btnSrc).toContain("'use client'");
-    expect(btnSrc).toContain('record-purchase-form');
-    expect(btnSrc).toContain('details.open = true');
-    expect(btnSrc).toContain('scrollIntoView');
-    expect(btnSrc).toContain('onClick');
+  it('CTA navigates to the form on demand without prefetching its catalogue', () => {
+    expect(pageSrc).toContain('prefetch={false}');
+    expect(pageSrc).toContain('/purchases?full=1&storeId=');
   });
 
   it('CTA uses click only, no touch or pointer handlers', () => {
-    expect(btnSrc).not.toContain('onPointerDown');
-    expect(btnSrc).not.toContain('onTouchStart');
-    expect(btnSrc).not.toContain('onTouchMove');
-    expect(btnSrc).not.toContain('onTouchEnd');
+    expect(pageSrc).not.toContain('onPointerDown');
+    expect(pageSrc).not.toContain('onTouchStart');
+    expect(pageSrc).not.toContain('onTouchMove');
+    expect(pageSrc).not.toContain('onTouchEnd');
   });
 
   it('page does not use a plain anchor to the form (client CTA instead)', () => {

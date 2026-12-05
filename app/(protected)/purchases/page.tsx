@@ -21,10 +21,9 @@ import { listSelectableUnits } from '@/lib/units/list-selectable-units';
 import PurchaseFormClient from './PurchaseFormClient';
 import PurchaseRow from './PurchaseRow';
 import PurchaseRowMenu from './PurchaseRowMenu';
-import { purchaseStatus } from '@/lib/purchases/presentation';
+import { purchaseStatus, purchaseStatusClass } from '@/lib/purchases/presentation';
 import { payableDocumentBalance } from '@/lib/reports/payables-balance';
 import { isSqliteRuntimeEnv } from '@/lib/database-runtime';
-import RecordPurchaseButton from './RecordPurchaseButton';
 import { getBusinessStores } from '@/lib/services/stores';
 import { resolveSoleOrSelectedStoreId } from '@/lib/reliability/selected-store';
 import { listPurchasesNeedingSupplier } from '@/lib/improve-records-load';
@@ -65,6 +64,7 @@ export default async function PurchasesPage(
   const missingSupplierIssue = issueKey === 'MISSING_SUPPLIER';
   // Unknown issue keys must not fall through to the full unfiltered list.
   const invalidIssue = Boolean(searchParams?.issue?.trim()) && !missingSupplierIssue;
+  const showFullPurchase = !invalidIssue && !missingSupplierIssue && !quickPurchase && (searchParams?.full === '1' || Boolean(searchParams?.supplierId));
 
   const { stores } = await getBusinessStores(business.id, operationalStore?.id ?? searchParams?.storeId);
   const selectedStoreId = operationalStore?.id ?? resolveSoleOrSelectedStoreId(stores, searchParams?.storeId) ?? '';
@@ -135,7 +135,7 @@ export default async function PurchasesPage(
   });
 
   const [products, suppliers, units, purchaseCount, firstPurchases, openShifts, allBalances] = await Promise.all([
-    prisma.product.findMany({
+    showFullPurchase && selectedStoreId ? prisma.product.findMany({
       where: { ...purchasedStockOnly, businessId: business.id, active: true },
       select: {
         id: true,
@@ -156,16 +156,16 @@ export default async function PurchasesPage(
           },
         },
       },
-    }),
+    }) : Promise.resolve([]),
     prisma.supplier.findMany({
       where: { businessId: business.id },
       select: { id: true, name: true },
       orderBy: { name: 'asc' },
     }),
-    listSelectableUnits(business.id),
+    showFullPurchase ? listSelectableUnits(business.id) : Promise.resolve([]),
     prisma.purchaseInvoice.count({ where: purchaseWhere }),
     loadPurchases(page),
-    selectedStoreId
+    showFullPurchase && selectedStoreId
       ? prisma.shift.findMany({
           where: {
             status: 'OPEN',
@@ -184,7 +184,7 @@ export default async function PurchasesPage(
     shiftId: shift.id,
   }));
 
-  const cashUsers = await prisma.user.findMany({ where: { businessId: business.id, role: { in: ['OWNER', 'MANAGER'] } }, select: { id: true, name: true, role: true } });
+  const cashUsers = showFullPurchase ? await prisma.user.findMany({ where: { businessId: business.id, role: { in: ['OWNER', 'MANAGER'] } }, select: { id: true, name: true, role: true } }) : [];
   const cashPeople = await Promise.all(cashUsers.map(async person => ({ ...person, balancePence: selectedStoreId ? await accountBalance(prisma, business.id, holdingCode(selectedStoreId, person.id)) : 0 })));
   const listedPurchases = await rowsForListPage(page, purchaseCount, DEFAULT_PAGE_SIZE, firstPurchases, loadPurchases);
   const purchases = listedPurchases.rows;
@@ -269,7 +269,7 @@ export default async function PurchasesPage(
             ? supplierIssueDef.explanation
             : 'Record purchases and see what you owe.'
         }
-        actions={issueActive ? undefined : quickPurchase ? <Link className="btn-primary" href={QUICK_PURCHASE_HREF}>Record purchase</Link> : <RecordPurchaseButton />}
+        actions={issueActive ? undefined : showFullPurchase ? <Link className="btn-secondary" href={'/purchases?storeId=' + encodeURIComponent(selectedStoreId)}>Back to purchases</Link> : <Link className="btn-primary" prefetch={false} href={quickPurchase ? QUICK_PURCHASE_HREF : '/purchases?full=1&storeId=' + encodeURIComponent(selectedStoreId) + '#record-purchase-form'}>Record purchase</Link>}
       />
       <FormError error={searchParams?.error} />
       <form action="/purchases" method="get" className="flex gap-2">
@@ -325,34 +325,23 @@ export default async function PurchasesPage(
         )
       )}
 
-      {!issueActive && (
-        <div className="operational-metric-grid sm:max-w-xl">
-          <div className="rounded-2xl border border-black/5 bg-white px-4 py-3 shadow-card">
+      {!issueActive && !showFullPurchase && (
+        <div className="grid grid-cols-2 gap-2 sm:max-w-xl">
+          <div className="rounded-xl border border-black/5 bg-white px-3 py-2 shadow-card">
             <div className="text-xs font-semibold uppercase tracking-[0.14em] text-black/45">Total purchases</div>
-            <div className="mt-2 text-2xl font-bold tabular-nums text-ink">{purchaseCount}</div>
-            <div className="mt-1 text-xs text-black/50">Supplier deliveries recorded</div>
+            <div className="text-xl font-bold tabular-nums text-ink">{purchaseCount}</div>
+            <div className="mt-1 hidden text-xs text-black/50 sm:block">Supplier deliveries recorded</div>
           </div>
-          <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 shadow-card">
+          <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 shadow-card">
             <div className="text-xs font-semibold uppercase tracking-[0.14em] text-amber-700/70">Awaiting payment</div>
-            <div className="mt-2 text-2xl font-bold tabular-nums text-amber-800">{unpaidCount}</div>
-            <div className="mt-1 text-xs text-amber-600/70">All matching purchases</div>
+            <div className="text-xl font-bold tabular-nums text-amber-800">{unpaidCount}</div>
+            <div className="mt-1 hidden text-xs text-amber-600/70 sm:block">All matching purchases</div>
           </div>
         </div>
       )}
 
-      {!issueActive && !quickPurchase && (
-        <details id="record-purchase-form" className="details-mobile scroll-mt-16" open={Boolean(searchParams?.created) || (isFoodBusiness(business.businessCategory) && searchParams?.full === '1')}>
-          <summary className="flex cursor-pointer select-none items-center justify-between rounded-2xl border border-accent/20 bg-accent/5 px-4 py-3.5 shadow-sm transition-colors duration-150 hover:bg-accent/10 active:bg-accent/[0.12]">
-            <span className="flex items-center gap-2 text-sm font-semibold text-accent">
-              <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" strokeWidth={2.5} stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
-              </svg>
-              Record purchase
-            </span>
-            <svg className="h-4 w-4 text-accent/50" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 8.25l-7.5 7.5-7.5-7.5" />
-            </svg>
-          </summary>
+      {showFullPurchase && (
+        <section id="record-purchase-form" className="scroll-mt-16">
           <div className="card mt-2 p-4 sm:p-5">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div>
@@ -395,7 +384,7 @@ export default async function PurchasesPage(
             />
             )}
           </div>
-        </details>
+        </section>
       )}
 
       {!issueResolved && (
@@ -436,7 +425,7 @@ export default async function PurchasesPage(
                             Missing supplier
                           </span>}
                     </div>
-                    <span className="pill bg-black/5 text-black/70">{purchaseStatus(purchase)}</span>
+                    <span className={purchaseStatusClass(purchaseStatus(purchase))}>{purchaseStatus(purchase)}</span>
                   </div>
 
                   <div className="mt-4 grid grid-cols-2 gap-3 text-sm">
@@ -518,7 +507,7 @@ export default async function PurchasesPage(
                       <td className="px-3 py-3 text-sm">{formatDateTime(purchase.createdAt)}</td>
                       <td className="px-3 py-3 text-sm">{lineLabel}</td>
                       <td className="px-3 py-3">
-                        <span className="pill bg-black/5 text-black/70">{purchaseStatus(purchase)}</span>
+                        <span className={purchaseStatusClass(purchaseStatus(purchase))}>{purchaseStatus(purchase)}</span>
                       </td>
                       <td className="px-3 py-3 text-sm font-semibold">
                         <RemainingBalance

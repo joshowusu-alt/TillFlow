@@ -257,6 +257,11 @@ textarea {
   padding-bottom: max(0.75rem, calc(env(safe-area-inset-bottom, 0px) + var(--keyboard-safe-bottom) + 0.75rem));
 }
 
+@media (max-width: 767px) {
+  html[data-keyboard-open] [data-purchase-save-bar] { bottom: var(--keyboard-safe-bottom); }
+}
+html:has(.overlay-shell) [data-purchase-save-bar] { display: none !important; }
+
 .keyboard-safe-fixed-bottom {
   bottom: max(0px, var(--keyboard-safe-bottom));
   padding-bottom: max(0.75rem, calc(env(safe-area-inset-bottom, 0px) + 0.75rem));

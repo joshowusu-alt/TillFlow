@@ -202,10 +202,12 @@ export default function PurchaseFormClient({
   const productSearchRef = useRef<HTMLInputElement>(null);
   const filteredProducts = useMemo(() => {
     const q = productSearch.trim().toLowerCase();
-    if (!q) return productOptions;
+    if (!q) return productOptions.slice(0, 30);
+    const exact = productOptions.filter(p => [p.barcode, ...(p.additionalBarcodes ?? [])].some(code => code?.toLowerCase() === q));
+    if (exact.length) return exact;
     return productOptions.filter(
-      (p) => p.name.toLowerCase().includes(q) || (p.barcode ?? '').toLowerCase().includes(q)
-    );
+      (p) => p.name.toLowerCase().includes(q) || (p.barcode ?? '').toLowerCase().includes(q) || p.additionalBarcodes?.some(code => code.toLowerCase().includes(q))
+    ).slice(0, 30);
   }, [productSearch, productOptions]);
 
   const resetPurchaseForm = useCallback(() => {
@@ -656,6 +658,16 @@ export default function PurchaseFormClient({
   const effectivePaid = paymentStatus === 'PAID' && totalPaid === 0 ? totals.total : totalPaid;
   const supplierRequired = creditPurchaseRequiresSupplier(paymentStatus, effectivePaid, totals.total);
   const missingRequiredSupplier = supplierRequired && !supplierId;
+  const saveProblem = !draftReady ? 'Restoring draft…'
+    : draftProblem || (cart.length === 0 ? 'Add an item to the purchase.'
+      : overpay ? 'Reduce the payment to the purchase total.'
+      : missingRequiredSupplier ? 'Choose a supplier for the amount owing.'
+      : paymentStatus === 'PAID' && totalPaid !== totals.total ? 'Enter the full payment amount.'
+      : paymentStatus === 'PART_PAID' && (totalPaid <= 0 || totalPaid >= totals.total) ? 'Enter the part-payment amount.'
+      : cashPaidPence > 0 && cashSource === 'TILL' && !selectedTillId ? 'Choose an open till or another cash source.'
+      : cashPaidPence > 0 && cashSource === 'BUSINESS_CASH' && !cashHolderId ? 'Choose who holds the business cash.'
+      : cashPaidPence > 0 && cashSource.startsWith('OWNER_') && !fundingOwnerId ? 'Choose the owner providing the money.'
+      : discountPricing.error || '');
 
   const togglePaymentMethod = (method: PaymentMethod) => {
     const exists = paymentMethods.includes(method);
@@ -822,7 +834,7 @@ export default function PurchaseFormClient({
           submittingRef.current = false;
           setSubmitError('Could not confirm the purchase. Keep this draft and retry with the same details.');
         }
-      }} className="space-y-6">
+      }} className="space-y-6 max-md:pb-32">
         {submitError ? <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-red-800">{submitError}</div> : null}
         <input type="hidden" name="storeId" value={storeId} />
         <input type="hidden" name="idempotencyKey" value={idempotencyKey} />
@@ -1392,12 +1404,13 @@ export default function PurchaseFormClient({
           </div>
         ) : null}
 
-        <div className="flex flex-col gap-3 rounded-2xl border border-black/5 bg-white p-4 sm:flex-row sm:items-center sm:justify-between">
+        <div data-purchase-save-bar className="flex flex-col gap-2 rounded-2xl border border-black/5 bg-white p-3 max-md:fixed max-md:inset-x-0 max-md:bottom-[var(--mobile-bottom-nav-height)] max-md:z-40 max-md:rounded-none max-md:shadow-lg md:flex-row md:items-center md:justify-between">
           <div className="text-sm text-black/60">
             Ready to receive <span className="font-semibold text-ink">{cart.length}</span> line{cart.length === 1 ? '' : 's'} totaling{' '}
             <span className="font-semibold text-ink">{formatMoney(totals.total, currency)}</span>.
           </div>
-          <ReceivePurchaseButton disabled={!draftReady || Boolean(draftProblem) || cart.length === 0 || overpay || missingRequiredSupplier || Boolean(discountPricing.error)} />
+          {saveProblem ? <p role="status" className="text-xs text-amber-800">{saveProblem}</p> : null}
+          <ReceivePurchaseButton disabled={Boolean(saveProblem)} />
         </div>
       </form>
 

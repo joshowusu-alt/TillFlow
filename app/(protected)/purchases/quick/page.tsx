@@ -18,7 +18,7 @@ export default async function QuickPurchasePage() {
   const [catalogue, suppliers, units, history, tills, businessCashPence] = await Promise.all([
     prisma.product.findMany({
       where: { businessId: business.id, active: true, foodDish: { is: null } },
-      select: { id: true, name: true, vatRateBps: true, productUnits: {
+      select: { id: true, name: true, barcode: true, barcodes: { select: { code: true } }, vatRateBps: true, productUnits: {
         select: { unitId: true, isBaseUnit: true, unit: { select: { name: true, pluralName: true } } },
       } },
       orderBy: { name: 'asc' },
@@ -44,7 +44,7 @@ export default async function QuickPurchasePage() {
     historyByItem.set(line.productId, entry);
   }
   const products: QuickProduct[] = catalogue.map(product => ({
-    id: product.id, name: product.name, vatRateBps: product.vatRateBps,
+    id: product.id, name: product.name, barcode: product.barcode, additionalBarcodes: product.barcodes.map(b => b.code), vatRateBps: product.vatRateBps,
     units: product.productUnits.map(unit => ({ id: unit.unitId, isBaseUnit: unit.isBaseUnit, ...unit.unit })),
     ...historyByItem.get(product.id),
   }));

@@ -329,7 +329,7 @@ test.describe('Reliability journey', () => {
 
     await test.step('supplier cash payment explicitly against Till 3', async () => {
       await requireSalesAllowed('supplier cash payment');
-      await page.goto('/purchases', { waitUntil: 'domcontentloaded', timeout: RELIABILITY_NAVIGATION_TIMEOUT_MS });
+      await page.goto('/purchases?full=1', { waitUntil: 'domcontentloaded', timeout: RELIABILITY_NAVIGATION_TIMEOUT_MS });
       const productSearch = page.getByPlaceholder(/Type to search product/i);
       await expect(productSearch, 'purchase product search missing').toBeVisible({ timeout: RELIABILITY_ACTION_TIMEOUT_MS });
       await productSearch.fill(PRODUCT_NAME, { timeout: RELIABILITY_ACTION_TIMEOUT_MS });

@@ -50,6 +50,14 @@ it('recovers an unconfirmed purchase and retries using the same operation identi
 });
 
 describe('food quick purchases', () => {
+  it('finds an alternate barcode without offering to create a duplicate item', () => {
+    render(<QuickPurchaseForm {...props} products={[{ ...tea, additionalBarcodes: ['ALT-TEA'] }, sugar]} />);
+    const search = screen.getByLabelText('Item');
+    fireEvent.focus(search);
+    fireEvent.change(search, { target: { value: 'ALT-TEA' } });
+    expect(screen.getByRole('button', { name: 'Tea bread' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: /as new item/ })).not.toBeInTheDocument();
+  });
   it('validates incomplete rows, sends two complete items and ignores an empty row', async () => {
     vi.mocked(saveQuickPurchase).mockResolvedValue({ success: true, data: { id: 'purchase', total: 5500, cashSource: undefined, tillUsed: false } });
     render(<QuickPurchaseForm {...props} />);
