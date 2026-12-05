@@ -27,10 +27,8 @@ describeConcurrency('customer payment overlapping transactions (Postgres)', () =
       g.prisma = undefined;
     }
     vi.resetModules();
-    const payments = await import('@/lib/services/payments');
-    recordCustomerPayment = payments.recordCustomerPayment;
-
     ({ prisma } = await openTestPrismaClient());
+    ({ recordCustomerPayment } = await import('@/lib/services/payments'));
 
     const business = await prisma.business.create({
       data: {
@@ -81,7 +79,9 @@ describeConcurrency('customer payment overlapping transactions (Postgres)', () =
 
   afterAll(async () => {
     await runTestTeardown(prisma, [
+      () => prisma.auditLog.deleteMany({ where: { businessId } }),
       () => prisma.moneyIdempotency.deleteMany({ where: { businessId } }),
+      () => prisma.businessSequence.deleteMany({ where: { businessId } }),
       () => prisma.journalLine.deleteMany({ where: { journalEntry: { businessId } } }),
       () => prisma.journalEntry.deleteMany({ where: { businessId } }),
       () => prisma.cashDrawerEntry.deleteMany({ where: { businessId } }),
@@ -189,6 +189,93 @@ describeConcurrency('customer payment overlapping transactions (Postgres)', () =
     ).rejects.toMatchObject({ code: 'IDEMPOTENCY_CONFLICT' });
 
     expect(await prisma.salesPayment.count({ where: { salesInvoiceId: invoice.id } })).toBe(1);
+  }, 60000);
+
+  it('collapses concurrent duplicate submits and a lost-response retry into one receipt, journal and audit', async () => {
+    const invoice = await createUnpaidInvoice(6000);
+    const key = `double-${invoice.id}`;
+    const submit = () => recordCustomerPayment(businessId, invoice.id,
+      [{ method: 'TRANSFER', amountPence: 6000 }], userId, { idempotencyKey: key });
+    const results = await Promise.all([submit(), submit()]);
+    expect(results.every(result => result.id === invoice.id)).toBe(true);
+    // Discard the original response, then retry with the persisted operation identity.
+    expect((await submit()).id).toBe(invoice.id);
+    expect(await prisma.salesPayment.count({ where: { salesInvoiceId: invoice.id } })).toBe(1);
+    expect(await prisma.journalEntry.count({ where: { businessId, referenceType: 'CUSTOMER_RECEIPT', referenceId: invoice.id } })).toBe(1);
+    expect(await prisma.auditLog.count({ where: { businessId, action: 'CUSTOMER_RECEIPT', entityId: invoice.id } })).toBe(1);
+    expect(await prisma.moneyIdempotency.count({ where: { businessId, key } })).toBe(1);
+  }, 60000);
+
+  it('blocks cash without the collecting actor’s shift, then allocates once to that actor’s current drawer rather than the sale till', async () => {
+    const invoice = await createUnpaidInvoice(6000);
+    const collector = await prisma.user.create({ data: { businessId, email: `collector-${invoice.id}@example.invalid`, name: 'Collector', role: 'MANAGER', passwordHash: 'fixture' } });
+    const key = `cash-${invoice.id}`;
+    const submit = () => recordCustomerPayment(businessId, invoice.id,
+      [{ method: 'CASH', amountPence: 6000 }], collector.id, { idempotencyKey: key });
+    const original = await prisma.shift.findFirstOrThrow({ where: { tillId, status: 'OPEN' } });
+    await expect(submit()).rejects.toThrow('Open a shift to collect cash');
+    expect(await prisma.salesPayment.count({ where: { salesInvoiceId: invoice.id } })).toBe(0);
+    expect(await prisma.moneyIdempotency.count({ where: { businessId, key } })).toBe(0);
+    const currentTill = await prisma.till.create({ data: { storeId, name: 'Collector current till' } });
+    const shift = await prisma.shift.create({ data: { tillId: currentTill.id, userId: collector.id, status: 'OPEN', openKey: currentTill.id, openingCashPence: 1000, expectedCashPence: 1000 } });
+    await Promise.all([submit(), submit()]);
+    const entries = await prisma.cashDrawerEntry.findMany({ where: { businessId, referenceId: invoice.id } });
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({ shiftId: shift.id, tillId: currentTill.id, amountPence: 6000 });
+    expect((await prisma.shift.findUniqueOrThrow({ where: { id: original.id } })).expectedCashPence).toBe(original.expectedCashPence);
+    expect((await prisma.shift.findUniqueOrThrow({ where: { id: shift.id } })).expectedCashPence).toBe(7000);
+    expect(await prisma.salesPayment.count({ where: { salesInvoiceId: invoice.id } })).toBe(1);
+  }, 60000);
+
+  it('rolls back payment, drawer, shift, journal and operation marker when the transactional audit insert fails', async () => {
+    const invoice = await createUnpaidInvoice(6000);
+    const key = `rollback-${invoice.id}`;
+    const shift = await prisma.shift.findFirstOrThrow({ where: { tillId, status: 'OPEN' } });
+    const { prisma: singleton } = await import('@/lib/prisma');
+    const transaction = singleton.$transaction.bind(singleton);
+    const injected = vi.spyOn(singleton, '$transaction').mockImplementationOnce((async (callback: any, options: any) =>
+      transaction(async tx => {
+        const create = tx.auditLog.create.bind(tx.auditLog);
+        const fail = vi.spyOn(tx.auditLog, 'create').mockImplementation((async (args: any) => {
+          if (args.data.action === 'CUSTOMER_RECEIPT') throw new Error('Injected audit failure');
+          return create(args);
+        }) as unknown as typeof tx.auditLog.create);
+        try { return await callback(tx); } finally { fail.mockRestore(); }
+      }, options)) as typeof singleton.$transaction);
+    const submit = () => recordCustomerPayment(businessId, invoice.id,
+      [{ method: 'CASH', amountPence: 6000 }], userId, { idempotencyKey: key });
+    try { await expect(submit()).rejects.toThrow('Injected audit failure'); } finally { injected.mockRestore(); }
+    expect(await prisma.salesPayment.count({ where: { salesInvoiceId: invoice.id } })).toBe(0);
+    expect(await prisma.cashDrawerEntry.count({ where: { businessId, referenceId: invoice.id } })).toBe(0);
+    expect(await prisma.journalEntry.count({ where: { businessId, referenceId: invoice.id } })).toBe(0);
+    expect(await prisma.auditLog.count({ where: { businessId, entityId: invoice.id } })).toBe(0);
+    expect(await prisma.moneyIdempotency.count({ where: { businessId, key } })).toBe(0);
+    expect((await prisma.shift.findUniqueOrThrow({ where: { id: shift.id } })).expectedCashPence).toBe(shift.expectedCashPence);
+    expect((await prisma.salesInvoice.findUniqueOrThrow({ where: { id: invoice.id } })).paymentStatus).toBe('UNPAID');
+    await submit();
+    expect(await prisma.salesPayment.count({ where: { salesInvoiceId: invoice.id } })).toBe(1);
+  }, 60000);
+
+  it('reserves pending MoMo without reducing confirmed balance or posting Bank until confirmed', async () => {
+    const invoice = await createUnpaidInvoice(10000);
+    const { receivableCollectionBalance } = await import('@/lib/reports/receivables-balance');
+    const submit = (method: 'TRANSFER' | 'MOBILE_MONEY', amountPence: number, key: string) =>
+      recordCustomerPayment(businessId, invoice.id, [{ method, amountPence }], userId, { idempotencyKey: key });
+    await submit('TRANSFER', 4000, `confirmed-${invoice.id}`);
+    await submit('MOBILE_MONEY', 2000, `pending-${invoice.id}`);
+    const reload = () => prisma.salesInvoice.findUniqueOrThrow({ where: { id: invoice.id }, include: { payments: true } });
+    expect(receivableCollectionBalance(await reload())).toMatchObject({ paidPence: 4000, balancePence: 6000, pendingPence: 2000, collectablePence: 4000 });
+    expect(await prisma.journalEntry.count({ where: { businessId, referenceId: invoice.id, referenceType: 'CUSTOMER_RECEIPT' } })).toBe(1);
+    const bank = await prisma.journalLine.findMany({ where: { account: { businessId, code: '1010' }, journalEntry: { businessId, referenceId: invoice.id, referenceType: 'CUSTOMER_RECEIPT' } } });
+    expect(bank.reduce((sum, line) => sum + line.debitPence - line.creditPence, 0)).toBe(4000);
+    await expect(submit('TRANSFER', 4001, `too-much-${invoice.id}`)).rejects.toThrow('Payment exceeds outstanding balance');
+    const pending = (await reload()).payments.find(payment => payment.method === 'MOBILE_MONEY')!;
+    const { confirmMomoPayment } = await import('./momo-confirmation');
+    await confirmMomoPayment({ paymentId: pending.id, reference: 'FIXTURE-MOMO', note: 'Isolated test', actor: { businessId, userId, userName: 'Owner', userRole: 'OWNER' }, authorisedStoreIds: [storeId] });
+    expect(receivableCollectionBalance(await reload())).toMatchObject({ paidPence: 6000, balancePence: 4000, pendingPence: 0, collectablePence: 4000 });
+    expect(await prisma.journalEntry.count({ where: { businessId, referenceId: pending.id, referenceType: 'MOMO_PAYMENT_CONFIRM' } })).toBe(1);
+    const confirmationBank = await prisma.journalLine.findMany({ where: { account: { businessId, code: '1010' }, journalEntry: { businessId, referenceId: pending.id, referenceType: 'MOMO_PAYMENT_CONFIRM' } } });
+    expect(confirmationBank.reduce((sum, line) => sum + line.debitPence - line.creditPence, 0)).toBe(2000);
   }, 60000);
 });
 

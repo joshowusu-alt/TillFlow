@@ -14,6 +14,7 @@ const describeConcurrency = canRun ? describe : describe.skip;
 describeConcurrency('expense payment overlapping transactions (Postgres)', () => {
   let prisma: PrismaClient;
   let recordExpensePayment: typeof import('@/lib/services/expensePayments').recordExpensePayment;
+  let createExpense: typeof import('@/lib/services/expenses').createExpense;
   const suffix = `ep-conc-${Date.now()}`;
   let businessId = '';
   let storeId = '';
@@ -27,10 +28,9 @@ describeConcurrency('expense payment overlapping transactions (Postgres)', () =>
       g.prisma = undefined;
     }
     vi.resetModules();
-    const expensePayments = await import('@/lib/services/expensePayments');
-    recordExpensePayment = expensePayments.recordExpensePayment;
-
     ({ prisma } = await openTestPrismaClient());
+    ({ recordExpensePayment } = await import('@/lib/services/expensePayments'));
+    ({ createExpense } = await import('@/lib/services/expenses'));
 
     const business = await prisma.business.create({
       data: {
@@ -131,6 +131,57 @@ describeConcurrency('expense payment overlapping transactions (Postgres)', () =>
     const payments = await prisma.expensePayment.findMany({ where: { expenseId: expense.id } });
     expect(payments).toHaveLength(1);
     expect(payments[0]!.amountPence).toBe(6000);
+  }, 60000);
+
+  it('collapses concurrent unpaid expense creation into one liability, audit and marker', async () => {
+    const key = `unpaid-${suffix}`;
+    const input = { businessId, storeId, userId, accountId, amountPence: 6000, paymentStatus: 'UNPAID' as const, idempotencyKey: key };
+    const [first, second] = await Promise.all([createExpense(input), createExpense(input)]);
+    expect(second.id).toBe(first.id);
+    expect((await createExpense(input)).id).toBe(first.id);
+    expect(await prisma.expense.count({ where: { businessId, amountPence: 6000 } })).toBe(1);
+    expect(await prisma.expensePayment.count({ where: { expenseId: first.id } })).toBe(0);
+    expect(await prisma.journalEntry.count({ where: { businessId, referenceType: 'EXPENSE', referenceId: first.id } })).toBe(1);
+    expect(await prisma.auditLog.count({ where: { businessId, action: 'EXPENSE_CREATE', entityId: first.id } })).toBe(1);
+    expect(await prisma.moneyIdempotency.count({ where: { businessId, key } })).toBe(1);
+  }, 60000);
+
+  it('collapses a duplicate final expense payment and interrupted-response retry into one payment and audit', async () => {
+    const expense = await prisma.expense.create({ data: { businessId, storeId, userId, accountId, amountPence: 7000, paymentStatus: 'UNPAID' } });
+    const key = `duplicate-${expense.id}`;
+    const input = { businessId, storeId, userId, expenseId: expense.id, method: 'TRANSFER' as const, amountPence: 7000, idempotencyKey: key };
+    const [first, second] = await Promise.all([recordExpensePayment(input), recordExpensePayment(input)]);
+    expect(second.id).toBe(first.id);
+    expect((await recordExpensePayment(input)).id).toBe(first.id);
+    expect(await prisma.expensePayment.count({ where: { expenseId: expense.id } })).toBe(1);
+    expect(await prisma.journalEntry.count({ where: { businessId, referenceType: 'EXPENSE_PAYMENT', referenceId: first.id } })).toBe(1);
+    expect(await prisma.auditLog.count({ where: { businessId, action: 'EXPENSE_PAYMENT', entityId: first.id } })).toBe(1);
+    expect(await prisma.moneyIdempotency.count({ where: { businessId, key } })).toBe(1);
+  }, 60000);
+
+  it('rolls back unpaid expense and its liability posting when the expense audit fails, then safely retries', async () => {
+    const key = `expense-audit-failure-${suffix}`;
+    const input = { businessId, storeId, userId, accountId, amountPence: 8900, paymentStatus: 'UNPAID' as const, idempotencyKey: key };
+    const snapshot = async () => ({
+      expenses: await prisma.expense.count({ where: { businessId } }),
+      journals: await prisma.journalEntry.count({ where: { businessId } }),
+      audits: await prisma.auditLog.count({ where: { businessId } }),
+      markers: await prisma.moneyIdempotency.count({ where: { businessId } }),
+    });
+    const before = await snapshot();
+    const { prisma: singleton } = await import('@/lib/prisma');
+    const transaction = singleton.$transaction.bind(singleton);
+    const injected = vi.spyOn(singleton, '$transaction').mockImplementationOnce((async (callback: any, options: any) =>
+      transaction(async tx => {
+        const fail = vi.spyOn(tx.auditLog, 'create').mockRejectedValueOnce(new Error('Injected expense audit failure'));
+        try { return await callback(tx); } finally { fail.mockRestore(); }
+      }, options)) as typeof singleton.$transaction);
+    try { await expect(createExpense(input)).rejects.toThrow('Injected expense audit failure'); }
+    finally { injected.mockRestore(); }
+    expect(await snapshot()).toEqual(before);
+    const expense = await createExpense(input);
+    expect((await createExpense(input)).id).toBe(expense.id);
+    expect(await snapshot()).toEqual({ expenses: before.expenses + 1, journals: before.journals + 1, audits: before.audits + 1, markers: before.markers + 1 });
   }, 60000);
 
   it('rejects a foreign-store till atomically, then pays once on the same-store till', async () => {

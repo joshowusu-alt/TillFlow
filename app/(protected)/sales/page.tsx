@@ -15,7 +15,7 @@ import { getBusinessStores } from '@/lib/services/stores';
 import { formatBusinessLocalDateKey, resolveBusinessTimeZone } from '@/lib/notifications/utils';
 import { localDateInstant } from '@/lib/reports/reporting-clock';
 import { MomoPendingQualification } from '@/components/MomoPendingQualification';
-import { receivableDocumentBalance } from '@/lib/reports/receivables-balance';
+import { receivableCollectionBalance } from '@/lib/reports/receivables-balance';
 import { salesHistoryFilters, saleMethods, saleStatuses, type SalesHistoryFilters } from '@/lib/services/sales-history-filters';
 import SalesListStateSync from '@/components/SalesListStateSync';
 
@@ -85,6 +85,7 @@ export default async function SalesPage(
       createdAt: true,
       paymentStatus: true,
       tillId: true,
+      storeId: true,
       shift: { select: { status: true, tillId: true, till: { select: { name: true, active: true } } } },
       totalPence: true,
       store: { select: { name: true } },
@@ -353,10 +354,12 @@ export default async function SalesPage(
                         <span className="text-xs text-black/40">{closedSaleLabel}</span>
                       ) : (
                         <div className="flex gap-2 flex-wrap">
-                          {['UNPAID', 'PART_PAID'].includes(sale.paymentStatus) && (
+                          {receivableCollectionBalance(sale).collectablePence > 0 && (
                             <InlinePaymentForm
+                              actorId={user.id}
+                              storeId={sale.storeId}
                               invoiceId={sale.id}
-                              outstandingPence={receivableDocumentBalance(sale).balancePence}
+                              outstandingPence={receivableCollectionBalance(sale).collectablePence}
                               currency={business.currency}
                               type="customer"
                               returnTo="/sales"

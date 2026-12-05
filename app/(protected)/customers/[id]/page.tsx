@@ -7,7 +7,7 @@ import TagChips from '@/components/TagChips';
 import { prisma } from '@/lib/prisma';
 import { requireBusiness } from '@/lib/auth';
 import { formatMoney, formatDateTime, formatDate, formatRelativeDate } from '@/lib/format';
-import { receivableDocumentBalance } from '@/lib/reports/receivables-balance';
+import { receivableDocumentBalance, receivableCollectionBalance } from '@/lib/reports/receivables-balance';
 import { summarizeOpenReceivables } from '@/lib/reports/surface-balances';
 import { buildCustomerDetailLedger } from '@/lib/reports/detail-ledger';
 import { parseTags } from '@/lib/contact-tags';
@@ -194,6 +194,10 @@ export default async function CustomerDetailPage(
 
   const activeInvoices = invoices.filter((invoice) => !invoice.isClosed);
   const outstanding = summarizeOpenReceivables(customer.salesInvoices).outstandingPence;
+  const collectionTotals = customer.salesInvoices.reduce((total, invoice) => {
+    const balance = receivableCollectionBalance(invoice);
+    return { pending: total.pending + balance.pendingPence, collectable: total.collectable + balance.collectablePence };
+  }, { pending: 0, collectable: 0 });
   const totalBilled = activeInvoices.reduce((sum, invoice) => sum + invoice.totalPence, 0);
   const totalPaid = activeInvoices.reduce((sum, invoice) => sum + invoice.effectivePaid, 0);
   const activeInvoiceCount = activeInvoices.filter((invoice) => invoice.balance > 0).length;
@@ -250,6 +254,9 @@ export default async function CustomerDetailPage(
             <div className="mt-1 text-xs text-black/55">
               {outstanding > 0 ? `${activeInvoiceCount} unpaid invoice${activeInvoiceCount === 1 ? '' : 's'} need attention.` : 'This account is up to date.'}
             </div>
+            {collectionTotals.pending > 0 && <p className="mt-2 text-sm text-amber-800">
+              {formatMoney(collectionTotals.pending, business.currency)} pending confirmation · {formatMoney(collectionTotals.collectable, business.currency)} available to collect across invoices
+            </p>}
           </div>
         </div>
       </section>

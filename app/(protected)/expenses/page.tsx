@@ -50,7 +50,7 @@ export default async function ExpensesPage(
     skip: (listPage - 1) * DEFAULT_PAGE_SIZE,
     take: DEFAULT_PAGE_SIZE,
   });
-  const [expenseAccounts, expenseCount, firstExpenses, openShifts] = await Promise.all([
+  const [expenseAccounts, expenseCount, firstExpenses, openShifts, expenseTotal, paidTotal] = await Promise.all([
     prisma.account.findMany({
       where: {
         businessId: business.id,
@@ -72,6 +72,8 @@ export default async function ExpensesPage(
           orderBy: { openedAt: 'desc' },
         })
       : Promise.resolve([]),
+    prisma.expense.aggregate({ where: { businessId: business.id }, _sum: { amountPence: true } }),
+    prisma.expensePayment.aggregate({ where: { businessId: business.id }, _sum: { amountPence: true } }),
   ]);
 
   const listedExpenses = await rowsForListPage(page, expenseCount, DEFAULT_PAGE_SIZE, firstExpenses, loadExpenses);
@@ -108,10 +110,20 @@ export default async function ExpensesPage(
       <PageHeader
         title="Expenses"
         subtitle="Track operating costs and cash outflows."
-        primaryCta={{ label: 'Record expense', href: '#record-expense' }}
       />
 
-      <details className="details-mobile" id="record-expense" open>
+      <div className="grid grid-cols-3 gap-2">
+        {[
+          { label: 'All expenses', value: expenseTotal._sum.amountPence ?? 0 },
+          { label: 'Paid', value: paidTotal._sum.amountPence ?? 0 },
+          { label: 'Owing', value: (expenseTotal._sum.amountPence ?? 0) - (paidTotal._sum.amountPence ?? 0) },
+        ].map(tile => <div key={tile.label} className="card min-w-0 p-2 sm:p-4">
+          <p className="text-xs text-muted">{tile.label}</p>
+          <p className="break-words text-sm font-semibold tabular-nums sm:text-lg">{formatMoney(tile.value, business.currency)}</p>
+        </div>)}
+      </div>
+
+      <details className="details-mobile" id="record-expense" open={Boolean(searchParams?.error || searchParams?.sourceAdjustmentId)}>
         <summary className="flex cursor-pointer list-none items-center justify-between rounded-2xl border border-slate-200/80 bg-white/90 px-4 py-3 shadow-sm">
           <span className="flex items-center gap-2 text-sm font-semibold text-ink">
             <svg className="h-4 w-4 text-accent" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
@@ -141,6 +153,7 @@ export default async function ExpensesPage(
             sourceAdjustmentId={searchParams?.sourceAdjustmentId?.trim() || undefined}
             storeId={store.id}
             actorRole={user.role}
+            actorId={user.id}
           />
           </>
           ) : (

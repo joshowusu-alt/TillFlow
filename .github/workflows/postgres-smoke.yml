@@ -67,6 +67,12 @@ on:
       - 'lib/services/final-walkthrough-gate.pg.test.ts'
       - 'lib/services/expensePayments.ts'
       - 'lib/services/expense-payments-concurrency.test.ts'
+      - 'lib/services/customer-payments-concurrency.test.ts'
+      - 'lib/services/expenses.ts'
+      - 'lib/reports/payment-reconciliation.pg.test.ts'
+      - 'app/actions/reconciliation.ts'
+      - 'lib/reports/receivables-balance.ts'
+      - 'app/actions/money-operation-status.ts'
       - 'lib/database-target-guard.ts'
       - 'lib/test/**'
       - 'lib/prisma.ts'
@@ -204,19 +210,15 @@ jobs:
             lib/services/final-walkthrough-gate.pg.test.ts
             lib/services/purchases-concurrency.test.ts
             lib/services/expense-payments-concurrency.test.ts
+            lib/services/customer-payments-concurrency.test.ts
+            lib/reports/payment-reconciliation.pg.test.ts
             lib/food/food-release.pg.test.ts
             lib/services/sales.test.ts
           )
-          present=()
           for f in "${files[@]}"; do
-            if [ -f "$f" ]; then
-              present+=("$f")
-            else
-              echo "skip missing $f"
+            if [ ! -f "$f" ]; then
+              echo "::error::Required PostgreSQL test file missing: $f"
+              exit 1
             fi
           done
-          if [ "${#present[@]}" -eq 0 ]; then
-            echo "No checkout/shift/concurrency tests present"
-            exit 0
-          fi
-          npx vitest run --reporter=dot "${present[@]}"
+          npx vitest run --reporter=dot "${files[@]}"

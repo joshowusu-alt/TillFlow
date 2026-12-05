@@ -37,12 +37,14 @@ export default async function MomoReconciliationPage(
       ? searchParams.storeId
       : 'ALL';
 
-  const collections = await prisma.mobileMoneyCollection.findMany({
-    where: {
+  const collectionWhere = {
       businessId: business.id,
       ...(selectedStoreId === 'ALL' ? {} : { storeId: selectedStoreId }),
       initiatedAt: { gte: from, lt: endExclusive },
-    },
+  };
+  const [collections, statusCounts] = await Promise.all([
+    prisma.mobileMoneyCollection.findMany({
+    where: collectionWhere,
     orderBy: { initiatedAt: 'desc' },
     take: 100,
     select: {
@@ -62,11 +64,15 @@ export default async function MomoReconciliationPage(
       lastCheckedAt: true,
       salesInvoiceId: true,
     },
-  });
+    }),
+    prisma.mobileMoneyCollection.groupBy({
+      by: ['status'], where: collectionWhere, _count: { _all: true },
+    }),
+  ]);
 
-  const totals = collections.reduce(
+  const totals = statusCounts.reduce(
     (acc, item) => {
-      acc[item.status] = (acc[item.status] ?? 0) + 1;
+      acc[item.status] = item._count._all;
       return acc;
     },
     {} as Record<string, number>

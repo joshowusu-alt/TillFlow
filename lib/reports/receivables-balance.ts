@@ -41,3 +41,12 @@ export function receivableDocumentBalance(invoice: ReceivableDocument): Document
 export function sumReceivableBalances(invoices: ReceivableDocument[]): number {
   return invoices.reduce((sum, invoice) => sum + receivableDocumentBalance(invoice).balancePence, 0);
 }
+
+/** Pending tenders reserve capacity without reducing the confirmed receivable. */
+export function receivableCollectionBalance(invoice: ReceivableDocument) {
+  const confirmed = receivableDocumentBalance(invoice);
+  const pendingPence = CLOSED.has(invoice.paymentStatus) ? 0 : invoice.payments.reduce(
+    (sum, payment) => sum + (['PENDING', 'PENDING_MANUAL'].includes(payment.status) ? payment.amountPence : 0), 0,
+  );
+  return { ...confirmed, pendingPence, collectablePence: Math.max(0, confirmed.balancePence - pendingPence) };
+}
