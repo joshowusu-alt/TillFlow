@@ -90,10 +90,15 @@ describe('WelcomePricingPreview monthly/yearly toggle', () => {
     expect(screen.getByText(`Save ${'GH₵' + (699 * 2).toLocaleString('en-GH')} yearly`)).toBeInTheDocument();
   });
 
-  it('directs shoppers to select their plan during registration', () => {
+  it('carries each advertised plan and the selected billing period into registration', () => {
     render(<WelcomePricingPreview plans={plans} />);
-    const links = screen.getAllByRole('link', { name: 'Choose plan at registration' });
-    expect(links).toHaveLength(3);
-    for (const link of links) expect(link).toHaveAttribute('href', '/register');
+    for (const [button, interval] of [['Monthly', 'MONTHLY'], ['Yearly', 'ANNUAL']]) {
+      fireEvent.click(screen.getByRole('button', { name: button }));
+      for (const plan of plans) {
+        expect(screen.getByRole('link', { name: `Choose ${plan.name}` })).toHaveAttribute(
+          'href', `/register?plan=${plan.name.toUpperCase()}&billing=${interval}`,
+        );
+      }
+    }
   });
 });
