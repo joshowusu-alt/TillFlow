@@ -90,11 +90,10 @@ describe('WelcomePricingPreview monthly/yearly toggle', () => {
     expect(screen.getByText(`Save ${'GH₵' + (699 * 2).toLocaleString('en-GH')} yearly`)).toBeInTheDocument();
   });
 
-  it('keeps plan-specific CTA labels', () => {
+  it('directs shoppers to select their plan during registration', () => {
     render(<WelcomePricingPreview plans={plans} />);
-
-    expect(screen.getByRole('link', { name: 'Try Starter' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Start Growth trial' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Try Pro' })).toBeInTheDocument();
+    const links = screen.getAllByRole('link', { name: 'Choose plan at registration' });
+    expect(links).toHaveLength(3);
+    for (const link of links) expect(link).toHaveAttribute('href', '/register');
   });
 });

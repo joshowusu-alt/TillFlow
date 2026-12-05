@@ -76,7 +76,7 @@ export default function WelcomePricingPreview({ plans }: { plans: WelcomePlanPre
           const isYearly = billingCycle === 'yearly';
           const displayPrice = isYearly ? yearlyPrice(plan.monthlyPrice) : plan.monthlyPrice;
           const cadence = isYearly ? '/year' : '/month';
-          const ctaLabel = plan.featured ? 'Start Growth trial' : `Try ${plan.name}`;
+          const ctaLabel = 'Choose plan at registration';
 
           return (
             <RevealOnScroll key={plan.name} delayMs={index * 60}>
