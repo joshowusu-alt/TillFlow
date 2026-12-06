@@ -1,3 +1,4 @@
+import { receiptCases } from '../../tests/fixtures/receipt-print/pricing';
 import { priceFoodSaleLines } from '@/lib/food/price-sale';
 
 vi.mock('@/lib/food/price-sale', () => ({ priceFoodSaleLines: vi.fn(async (_businessId, lines) => lines) }));
@@ -21,6 +22,7 @@ const {
   resolveBranchIdForStoreMock,
 } = vi.hoisted(() => ({
   prismaMock: {
+    auditLog: { createMany: vi.fn() },
     business: { findUnique: vi.fn() },
     onlineOrder: { findFirst: vi.fn(), updateMany: vi.fn(), update: vi.fn() },
     store: { findFirst: vi.fn() },
@@ -1893,5 +1895,26 @@ describe('online order posting', () => {
     prismaMock.onlineOrder.findFirst.mockResolvedValue(null);
     await expect(createSale(input())).rejects.toThrow('Invalid online order sale context');
     expect(prismaMock.$transaction).not.toHaveBeenCalled();
+  });
+});
+
+describe('thermal receipt pricing fixtures', () => {
+  it.each(Object.entries(receiptCases))('matches the invoice and item written for %s', async (kind, sale) => {
+    prismaMock.business.findUnique.mockResolvedValue({ id: BIZ_ID, currency: 'GHS', businessCategory: kind === 'inclusive' ? 'FOOD_DISHES' : 'RETAIL', vatEnabled: kind !== 'plain' });
+    prismaMock.productUnit.findMany.mockResolvedValue([makeProductUnit({ sellingPricePence: sale.unit })]);
+    const input = makeBaseInput({
+      lines: [{ productId: PRODUCT_ID, unitId: UNIT_ID, qtyInUnit: 1, discountType: 'AMOUNT', discountValue: sale.lineDiscount }],
+      orderDiscountType: 'AMOUNT', orderDiscountValue: sale.orderDiscount,
+    });
+    if (kind === 'inclusive') {
+      const plateSnapshotJson = JSON.stringify({ v: 1, productId: PRODUCT_ID, dishName: 'Demo dish',
+        customAmountPence: sale.unit, inclusions: [], addons: [], platePricePence: sale.unit, stockMode: 'COUNTED', stockPortions: 1 });
+      vi.mocked(priceFoodSaleLines).mockResolvedValueOnce(input.lines.map(line => ({ ...line, plateSnapshotJson })));
+    }
+    await createSale(input);
+    const { data } = prismaMock.salesInvoice.create.mock.calls[0][0];
+    expect(data).toMatchObject({ subtotalPence: sale.net, vatPence: sale.vat, totalPence: sale.total, discountPence: sale.orderDiscount });
+    expect(data.lines.create[0]).toMatchObject({ lineTotalPence: sale.lineTotal, lineDiscountPence: sale.lineDiscount, promoDiscountPence: 0 });
+    expect(data.lines.create[0].lineSubtotalPence - sale.lineDiscount - sale.orderDiscount + data.vatPence).toBe(data.totalPence);
   });
 });

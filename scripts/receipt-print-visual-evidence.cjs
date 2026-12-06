@@ -72,7 +72,7 @@ async function run() {
       }
     }
     for (const width of [80, 58]) {
-      for (const variant of ['plain', 'long', 'returned']) {
+      for (const variant of ['plain', 'long', 'returned', 'inclusive', 'line', 'order']) {
         const page = await browser.newPage({ viewport: { width: Math.round(width * 96 / 25.4), height: 844 } });
         await page.goto(`http://127.0.0.1:4178${path}?variant=${variant}`);
         await page.emulateMedia({ media: 'print' });
@@ -98,10 +98,17 @@ async function run() {
         if (variant === 'long') {
           assert.equal((visible.match(/Discount/g) || []).length, 1);
           assert.match(visible, /Discount\s*−GH₵1\.00/);
-          assert.match(visible, /Subtotal\s*GH₵51\.00/);
+          assert.match(visible, /Before discounts \(excl. VAT\)\s*GH₵51\.00/);
           assert.match(visible, /MoMo\s*GH₵10\.00 \(pending\)/);
           assert(!visible.includes('(included)') && !visible.includes('| payer'));
         }
+        if (variant !== 'plain') {
+          const lineAmount = variant === 'order' ? '58.65' : ['inclusive', 'line'].includes(variant) ? '57.50' : '57.96';
+          assert((await slip.locator('.slip-item > :last-child').innerText()).includes(lineAmount));
+          assert.match(visible, /VAT\s*GH₵7\.50/);
+          assert.match(visible, /TOTAL\s*GH₵57\.50/i);
+          assert(visible.includes('Item amounts incl. VAT'));
+        } else assert(!visible.includes('Net subtotal'));
         if (variant === 'returned') assert(visible.includes('RETURNED / VOIDED'));
         if (variant === 'plain') assert(!/Discount|VAT|Change Due|Demo address/.test(visible));
         const metrics = await slip.evaluate(root => {
@@ -122,9 +129,9 @@ async function run() {
             docHeight: document.body.getBoundingClientRect().height, clipped };
         });
         assert.deepEqual(metrics.clipped, []);
-        if (variant === 'plain') assert(metrics.height <= 170, JSON.stringify(metrics));
-        if (variant === 'long') assert(metrics.height <= (width === 58 ? 456 : 443), JSON.stringify(metrics));
-        assert(metrics.metadataHeight < 30 && metrics.footerHeight < 15, JSON.stringify(metrics));
+        if (variant === 'plain') assert(metrics.height <= 195, JSON.stringify(metrics));
+        if (variant === 'long') assert(metrics.height <= (width === 58 ? 580 : 540), JSON.stringify(metrics));
+        assert(metrics.metadataHeight <= 30 && metrics.footerHeight <= 15, JSON.stringify(metrics));
         assert(metrics.tail < 5 && metrics.docHeight <= metrics.height + 1, JSON.stringify(metrics));
         const prefix = `${output}/thermal-${width}mm-${variant}`;
         await slip.screenshot({ path: prefix + '.png' });

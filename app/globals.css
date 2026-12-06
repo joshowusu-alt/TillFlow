@@ -824,13 +824,18 @@ html:has(input:focus, textarea:focus, select:focus) .safe-floating-bottom {
     border-radius: 0;
     overflow: visible;
     overflow-wrap: anywhere;
-    font: 400 12px/1.12 Arial, Helvetica, system-ui, sans-serif;
+    font: 400 12px/1.25 Arial, Helvetica, system-ui, sans-serif;
     letter-spacing: normal;
   }
   .receipt-thermal .receipt-content h1, .receipt-thermal .slip-total span { font-size: 14px; font-weight: 700; }
   .receipt-thermal .slip-total { text-transform: uppercase; }
-  .receipt-thermal .receipt-content .slip-section { border-top: 1px dashed #777; }
-  .receipt-thermal .slip-item-name { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .25em; }
+  .receipt-thermal .receipt-content .slip-section { border-top: 1px dashed #777; margin-top: 3px; padding-top: 3px; }
+  .receipt-thermal .slip-only.slip-block { display: block; }
+  .receipt-thermal .slip-tender { break-inside: avoid; }
+  .receipt-thermal .slip-tender + .slip-tender { margin-top: 2px; }
+  .receipt-thermal .slip-item-name { display: contents; }
+  .receipt-thermal .slip-item-detail { grid-column: 2; }
+  .receipt-thermal .slip-item-copy { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: .25em; }
   .receipt-thermal .receipt-content .slip-ref, .receipt-thermal .slip-ref * { font-size: 10px; color: #555 !important; -webkit-text-fill-color: #555 !important; }
   .receipt-thermal .slip-omit { display: none; }
   .receipt-thermal .slip-only { display: inline; }
@@ -843,7 +848,7 @@ html:has(input:focus, textarea:focus, select:focus) .safe-floating-bottom {
     break-inside: avoid;
   }
   .receipt-thermal .slip-item > :last-child,
-  .receipt-thermal .slip-money .flex > :last-child { white-space: nowrap; }
+  .receipt-thermal .slip-money :is(.flex, .slip-row) > :last-child { white-space: nowrap; flex-shrink: 0; }
   .receipt-thermal .slip-money { text-align: left; }
   .receipt-thermal .slip-money .flex, .receipt-thermal .slip-money .slip-row { justify-content: space-between; gap: 1mm; }
   .receipt-thermal .slip-money .slip-row { display: flex; }
@@ -1532,4 +1537,33 @@ main#main-content { animation: fade-in-up .25s ease-out; }
     background: white;
     color: #334155;
   }
+}
+
+@media screen and (min-width: 1024px) and (any-pointer: coarse) {
+  .pos-selling-layout :is(.pos-cart-body, #pos-product-results, .pos-shortcut-tiles, .pos-checkout-fields) {
+    overflow-y: auto;
+    touch-action: pan-y;
+    overscroll-behavior-y: contain;
+    scrollbar-gutter: stable;
+  }
+  .pos-selling-layout :is(.pos-cart-body, #pos-product-results, .pos-shortcut-tiles, .pos-checkout-fields)::-webkit-scrollbar {
+    width: 10px;
+  }
+  .pos-selling-layout :is(.pos-cart-body, #pos-product-results, .pos-shortcut-tiles, .pos-checkout-fields)::-webkit-scrollbar-track { background: #f1f5f9; }
+  .pos-selling-layout :is(.pos-cart-body, #pos-product-results, .pos-shortcut-tiles, .pos-checkout-fields)::-webkit-scrollbar-thumb {
+    background: #64748b; border: 1px solid #f1f5f9; border-radius: 5px;
+  }
+  .pos-selling-layout .pos-cart-body { max-height: clamp(10rem, 38dvh, 30rem); }
+  .pos-selling-layout .pos-checkout-fields :is(.overflow-y-auto, .overflow-auto) { max-height: none; overflow-y: visible; }
+  /* Keep the fixed offline status clear of the till actions when a reason wraps. */
+  body:has([data-network-status-floating]) .pos-selling-layout [data-pos-checkout-card] {
+    max-height: calc(var(--pos-checkout-height, 100dvh) - 4.5rem);
+  }
+  body:has(.pos-selling-layout) [data-network-status-floating]:has([aria-label="Hide sync details"]) {
+    position: static;
+    margin: .75rem 1rem .75rem auto;
+  }
+  .pos-selling-layout .pos-checkout-footer { padding-top: .375rem; }
+  .pos-selling-layout .pos-checkout-footer > * + * { margin-top: .375rem; }
+  .pos-selling-layout .pos-checkout-footer > .flex { flex-direction: row; }
 }

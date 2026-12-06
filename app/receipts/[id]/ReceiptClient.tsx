@@ -334,6 +334,7 @@ export default function ReceiptClient({
         </div>
         <h1 className="mt-2 text-xl font-display font-bold">{business.name}</h1>
         <p className="text-xs font-bold">{store.name}</p>
+        {business.momoNumber?.trim() && <p className="slip-only slip-block">Pay by MoMo: {business.momoNumber.trim()}</p>}
         {business.address?.trim() ? <p className="text-xs">{business.address}</p> : null}
         {business.phone ? <p className="text-xs"><strong>Tel:</strong> {business.phone}</p> : null}
         {business.vatEnabled ? <p className={business.vatNumber?.trim() ? "text-xs" : "slip-omit text-xs"}><strong>VAT:</strong> {business.vatNumber ?? 'N/A'}</p> : null}
@@ -371,6 +372,9 @@ export default function ReceiptClient({
       </div>
 
       <div className="slip-section mt-5">
+        {(invoice.vatPence > 0 || !!invoice.discountPence) && <div className="slip-only slip-block">
+          Item amounts{invoice.vatPence > 0 ? ' incl. VAT' : ''}{invoice.discountPence ? ' before order discount' : ''}
+        </div>}
         <div className="slip-omit text-[10px] font-bold uppercase tracking-[0.24em]">
           Items
         </div>
@@ -393,9 +397,9 @@ export default function ReceiptClient({
                   className={`slip-item grid ${itemGridClass} gap-x-2 px-2 py-2 text-[11px]`}
                 >
                   <div className="slip-omit font-mono">{index + 1}</div>
-                  <div className="min-w-0">
+                  <div className="slip-item-copy min-w-0">
                     <div className="slip-item-name font-bold leading-tight text-black"><span className="slip-only">{line.qtyLabel} × </span><span>{line.name}</span></div>
-                    {line.detail ? <div className="mt-0.5 text-[10px] leading-tight">{line.detail}</div> : null}
+                    {line.detail ? <div className="slip-item-detail mt-0.5 text-[10px] leading-tight">{line.detail}</div> : null}
                     {discountPence > 0 ? (
                       <div className="slip-omit mt-1 text-[10px] leading-tight font-bold">
                         Discount {formatMoney(discountPence, business.currency)}
@@ -419,12 +423,12 @@ export default function ReceiptClient({
         </div>
         <div className="slip-money mt-2 space-y-1">
           {receiptDiscount > 0 && <div className="slip-only slip-row">
-            <span>Subtotal</span><span>{formatMoney(invoice.subtotalPence + receiptDiscount, business.currency)}</span>
+            <span>Before discounts{invoice.vatPence > 0 ? ' (excl. VAT)' : ''}</span><span>{formatMoney(invoice.subtotalPence + receiptDiscount, business.currency)}</span>
           </div>}
           {receiptDiscount > 0 && <div className="slip-only slip-row">
             <span>Discount</span><span>−{formatMoney(receiptDiscount, business.currency)}</span>
           </div>}
-          <div className={`flex justify-between ${receiptDiscount > 0 ? 'slip-omit' : ''}`}>
+          <div className={`flex justify-between ${receiptDiscount > 0 || (!invoice.vatPence && invoice.subtotalPence === invoice.totalPence) ? 'slip-omit' : ''}`}>
             <span className="font-bold">Net subtotal</span>
             <span>{formatMoney(invoice.subtotalPence, business.currency)}</span>
           </div>
@@ -457,7 +461,23 @@ export default function ReceiptClient({
         <div className="slip-omit text-[10px] font-bold uppercase tracking-[0.24em]">
           Payments
         </div>
-        <div className="slip-money mt-2 space-y-1">
+        <div className="slip-only slip-block slip-money">
+          {payments.filter(payment => payment.amountPence > 0).map((payment, index) => {
+            const momo = payment.method === 'MOBILE_MONEY';
+            const pending = momo && !!pendingMomoReceipt({ invoiceStatus: invoice.paymentStatus ?? (isReturned ? 'RETURNED' : ''), payments: [payment] }).label;
+            const label = { CASH: 'Paid (cash)', CARD: 'Paid (card)', TRANSFER: 'Paid (bank transfer)', MOBILE_MONEY: pending ? 'MoMo' : 'Paid (MoMo)' }[payment.method as string];
+            if (!label) return null;
+            const ref = [momo && (payment.provider ?? payment.network), momo && payment.payerMsisdn,
+              payment.reference && `Ref: ${payment.reference}`, momo && payment.receivedAt && new Date(payment.receivedAt).toLocaleString('en-GB')].filter(Boolean).join(' · ');
+            return <div key={index} className="slip-tender">
+              {(!momo || payment.status === 'CONFIRMED' || pending) && <div className="flex justify-between">
+                <span>{label}</span><span>{formatMoney(payment.amountPence, business.currency)}{pending ? ' (pending)' : ''}</span>
+              </div>}
+              {ref && <div className="slip-ref">{ref}</div>}
+            </div>;
+          })}
+        </div>
+        <div className="slip-omit slip-money mt-2 space-y-1">
           {cashPaid > 0 ? (
             <div className="flex justify-between">
               <span className="font-bold">Paid (cash)</span>
@@ -513,11 +533,6 @@ export default function ReceiptClient({
                   key={`${payment.reference ?? 'momo'}-${index}`}
                   className="text-[11px]"
                 >
-                  <span className="slip-only slip-ref">{[
-                    payment.provider ?? payment.network, payment.payerMsisdn,
-                    payment.reference && `Ref: ${payment.reference}`,
-                    payment.receivedAt && new Date(payment.receivedAt).toLocaleString('en-GB'),
-                  ].filter(Boolean).join(' · ')}</span>
                   <span className="slip-omit">{(payment.provider ?? payment.network ?? 'MoMo').toUpperCase()} |{' '}
                   {payment.payerMsisdn ?? 'payer'} | <strong>Ref:</strong> {payment.reference ?? 'pending'}
                   {payment.receivedAt
@@ -540,7 +555,7 @@ export default function ReceiptClient({
       ) : null}
 
       {business.momoNumber && momoPaid > 0 ? (
-        <div className="mt-3 rounded border border-yellow-300 bg-yellow-50 p-2 text-center text-xs">
+        <div className="slip-omit mt-3 rounded border border-yellow-300 bg-yellow-50 p-2 text-center text-xs">
           <div className="slip-omit font-bold">Mobile Money Payment</div>
           <div>
             <strong>{business.momoProvider ?? 'MoMo'}:</strong> {business.momoNumber}

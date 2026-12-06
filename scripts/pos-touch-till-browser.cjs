@@ -7,7 +7,7 @@ async function verify(browser, width, hasTouch, completion) {
   try {
     const page = await context.newPage();
     await page.route('**/*', route => new URL(route.request().url()).origin === 'http://127.0.0.1:4182' ? route.continue() : route.abort());
-    await page.goto('http://127.0.0.1:4182/tests/fixtures/offline-mobile/index.html');
+    await page.goto('http://127.0.0.1:4182/tests/fixtures/offline-mobile/index.html?journey=next-scan');
     const search = page.getByLabel('Scan barcode or search products');
     await search.waitFor();
     const type = page.getByRole('button', { name: 'Type product search' });
@@ -58,13 +58,12 @@ async function verify(browser, width, hasTouch, completion) {
     await search.evaluate(el => el.blur());
     await page.keyboard.type('1');
     assert.equal(await search.inputValue(), '1');
-    await page.keyboard.type('2345');
-    assert.equal(await search.inputValue(), '12345');
+    await page.keyboard.type('2346');
+    assert.equal(await search.inputValue(), '12346');
     await search.evaluate(el => el.blur());
     await page.keyboard.press('Enter');
-    await plate.click();
     if (width < 1024) await page.getByRole('button', { name: /View cart/i }).click();
-    await remove.waitFor();
+    await page.getByRole('button', { name: 'Remove Second demo item' }).waitFor();
     assert.equal(await page.locator('.pos-cart-quantity input').first().inputValue(), '1');
     assert.equal((await page.evaluate(() => window.fixturePending())).length, 1);
     console.log({width, hasTouch, completion, sizes});

@@ -2493,7 +2493,9 @@ export default function PosClient({
               </div>
             ) : (
               <div
-                className="max-h-none divide-y divide-black/5 scroll-smooth md:max-h-[38vh] md:overflow-y-auto lg:max-h-[45vh]"
+                tabIndex={0}
+                aria-label="Cart items" role="region"
+                className="pos-cart-body max-h-none divide-y divide-black/5 scroll-smooth md:max-h-[38vh] md:overflow-y-auto lg:max-h-[45vh]"
               >
                 {cartDetails.map((line, index) => {
                   const isActive = activeLineId === line.id;
@@ -2695,7 +2697,7 @@ export default function PosClient({
             ref={checkoutCardRef}
             data-pos-checkout-card="true"
           >
-            <div className="pos-checkout-fields space-y-3">
+            <div className="pos-checkout-fields space-y-3" tabIndex={0} role="region" aria-label="Checkout fields">
             {showNoTillBlock ? <div role="alert" data-pos-till-block="true" className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-950"><span>{tills.length === 0 ? 'No tills configured for this branch.' : 'Open a till to complete sales.'}</span>{tills.length > 0 ? (business.foodBusiness ? <button type="button" className="btn-primary" onClick={() => { setOpeningTill(true); setOpeningError(''); setOpeningTillId(tills.length === 1 ? tills[0].id : ''); }}>Open till</button> : <Link href="/shifts" className="min-h-11 inline-flex items-center font-semibold underline">Open till →</Link>) : null}</div> : null}
             {openingTill && <fieldset className="space-y-3 rounded-xl border p-3">
               <label className="block">Till to open

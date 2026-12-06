@@ -33,7 +33,7 @@ describe('ESC/POS receipt payments', () => {
   it.each([
     ['MOBILE_MONEY', 'Paid (MoMo)'],
     ['CARD', 'Paid (card)'],
-    ['TRANSFER', 'Paid (Bank Transfer)'],
+    ['TRANSFER', 'Paid (bank transfer)'],
   ])('prints only the positive payment for %s', (method, label) => {
     const printed = new TextDecoder().decode(buildEscPosReceipt({ ...receipt, payments: [
       { method: 'CASH', amountPence: 0 },
@@ -65,7 +65,7 @@ it('prints compact thermal rows, including wrapped words, modifiers and discount
     [
       "2 x Long wholegrain    GHS 50.00",
       "    sandwich",
-      "Extra tomato",
+      "    Extra tomato",
       "Discount               -GHS 0.50",
     ]
   `);

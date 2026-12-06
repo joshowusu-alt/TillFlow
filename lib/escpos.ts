@@ -6,6 +6,7 @@ type ReceiptData = {
     currency: string;
     vatEnabled: boolean;
     vatNumber?: string | null;
+    momoNumber?: string | null;
     address?: string | null;
     phone?: string | null;
     tinNumber?: string | null;
@@ -173,6 +174,7 @@ export function buildEscPosReceipt(data: ReceiptData) {
   appendLine(buffer, sanitize(data.business.name));
   if (thermal) appendCmd(buffer, [0x1b, 0x45, 0]);
   appendLine(buffer, sanitize(data.store.name));
+  if (thermal && data.business.momoNumber?.trim()) appendLine(buffer, 'Pay by MoMo: ' + sanitize(data.business.momoNumber.trim()));
   if (data.business.address) appendLine(buffer, sanitize(data.business.address));
   if (data.business.phone) appendLine(buffer, `Tel: ${sanitize(data.business.phone)}`);
   if (data.business.vatEnabled && (!thermal || data.business.vatNumber?.trim())) {
@@ -205,6 +207,10 @@ export function buildEscPosReceipt(data: ReceiptData) {
   }
   appendLine(buffer, '-'.repeat(width));
 
+  if (thermal && (data.invoice.vatPence || data.invoice.discountPence)) {
+    const note = 'Item amounts' + (data.invoice.vatPence ? ' incl. VAT' : '') + (data.invoice.discountPence ? ' before order discount' : '');
+    wrapText(note, width).forEach(row => appendLine(buffer, row));
+  }
   data.lines.forEach((line, index) => {
     if (thermal) {
       // The existing printer encoding is ASCII. Use x for the multiplication sign.
@@ -219,7 +225,10 @@ export function buildEscPosReceipt(data: ReceiptData) {
         wrapText(text, width).forEach(row => appendLine(buffer, row));
         appendLine(buffer, amount);
       }
-      if (line.detail) wrapText(line.detail, width).forEach(row => appendLine(buffer, row));
+      if (line.detail) {
+        const indent = ' '.repeat(Math.min(line.qtyLabel.length + 3, width - 1));
+        wrapText(line.detail, width - indent.length).forEach(row => appendLine(buffer, indent + row));
+      }
     } else {
       formatItemRow(index, line, data.business.currency, itemColumns).forEach(row => appendLine(buffer, row));
     }
@@ -239,9 +248,9 @@ export function buildEscPosReceipt(data: ReceiptData) {
   appendLine(buffer, '-'.repeat(width));
   const receiptDiscount = data.invoice.receiptDiscountPence ?? (lineDiscountTotal + (data.invoice.discountPence ?? 0));
   if (thermal && receiptDiscount > 0) {
-    appendLine(buffer, formatLine('Subtotal', formatMoney(data.invoice.subtotalPence + receiptDiscount, data.business.currency), width));
+    appendLine(buffer, formatLine(data.invoice.vatPence ? 'Pre-discount excl. VAT' : 'Before discounts', formatMoney(data.invoice.subtotalPence + receiptDiscount, data.business.currency), width));
     appendLine(buffer, formatLine('Discount', '-' + formatMoney(receiptDiscount, data.business.currency), width));
-  } else {
+  } else if (!thermal || data.invoice.vatPence || data.invoice.subtotalPence !== data.invoice.totalPence) {
     appendLine(buffer, formatLine('Net subtotal', formatMoney(data.invoice.subtotalPence, data.business.currency), width));
   }
   if (!thermal && lineDiscountTotal > 0) {
@@ -264,58 +273,61 @@ export function buildEscPosReceipt(data: ReceiptData) {
 
   if (thermal) appendCmd(buffer, [0x1b, 0x45, 0]);
   appendLine(buffer, '-'.repeat(width));
-  const cashPaid = data.payments
-    .filter((payment) => payment.method === 'CASH')
-    .reduce((sum, payment) => sum + payment.amountPence, 0);
-  const cardPaid = data.payments
-    .filter((payment) => payment.method === 'CARD')
-    .reduce((sum, payment) => sum + payment.amountPence, 0);
-  const transferPaid = data.payments
-    .filter((payment) => payment.method === 'TRANSFER')
-    .reduce((sum, payment) => sum + payment.amountPence, 0);
-  const momoPaid = data.payments
-    .filter((payment) => payment.method === 'MOBILE_MONEY')
-    .reduce((sum, payment) => sum + payment.amountPence, 0);
-  const momoPayments = data.payments.filter(
-    (payment) => payment.method === 'MOBILE_MONEY' && payment.amountPence > 0
-  );
-
-  if (cashPaid > 0) {
-    appendLine(buffer, formatLine('Paid (cash)', formatMoney(cashPaid, data.business.currency), width));
-  }
-  if (cardPaid > 0) {
-    appendLine(buffer, formatLine('Paid (card)', formatMoney(cardPaid, data.business.currency), width));
-    for (const payment of data.payments.filter((p) => p.method === 'CARD' && p.amountPence > 0 && p.reference)) {
-      appendLine(buffer, `    Ref: ${sanitize(payment.reference ?? '')}`);
+  if (thermal) {
+    const labels: Record<string, string> = { CASH: 'Paid (cash)', CARD: 'Paid (card)', TRANSFER: 'Paid (bank transfer)', MOBILE_MONEY: 'Paid (MoMo)' };
+    for (const payment of data.payments) {
+      if (payment.amountPence <= 0 || !labels[payment.method]) continue;
+      const momo = payment.method === 'MOBILE_MONEY';
+      const pending = momo && !!pendingMomoReceipt({ invoiceStatus: data.invoice.paymentStatus ?? '', payments: [payment] }).label;
+      if (!momo || !payment.status || payment.status === 'CONFIRMED' || pending) {
+        const amount = formatMoney(payment.amountPence, data.business.currency) + (pending ? ' (pending)' : '');
+        appendLine(buffer, formatLine(pending ? 'MoMo' : labels[payment.method], amount, width));
+      }
+      const details = [momo && payment.network, momo && payment.payerMsisdn, payment.reference && `Ref: ${payment.reference}`].filter(Boolean).join(' ');
+      if (details) wrapText(details, width - 2).forEach(row => appendLine(buffer, '  ' + row));
     }
-  }
-  if (transferPaid > 0) {
-    appendLine(
-      buffer,
-      formatLine('Paid (Bank Transfer)', formatMoney(transferPaid, data.business.currency), width)
+  } else {
+    const cashPaid = data.payments
+      .filter((payment) => payment.method === 'CASH')
+      .reduce((sum, payment) => sum + payment.amountPence, 0);
+    const cardPaid = data.payments
+      .filter((payment) => payment.method === 'CARD')
+      .reduce((sum, payment) => sum + payment.amountPence, 0);
+    const transferPaid = data.payments
+      .filter((payment) => payment.method === 'TRANSFER')
+      .reduce((sum, payment) => sum + payment.amountPence, 0);
+    const momoPaid = data.payments
+      .filter((payment) => payment.method === 'MOBILE_MONEY')
+      .reduce((sum, payment) => sum + payment.amountPence, 0);
+    const momoPayments = data.payments.filter(
+      (payment) => payment.method === 'MOBILE_MONEY' && payment.amountPence > 0
     );
-    for (const payment of data.payments.filter((p) => p.method === 'TRANSFER' && p.amountPence > 0 && p.reference)) {
-      appendLine(buffer, `    Ref: ${sanitize(payment.reference ?? '')}`);
+
+    if (cashPaid > 0) {
+      appendLine(buffer, formatLine('Paid (cash)', formatMoney(cashPaid, data.business.currency), width));
     }
-  }
-  if (momoPaid > 0) {
-    // Match the browser slip when payment status is supplied; older raw callers
-    // without status retain their original tender representation.
-    const qualified = thermal && momoPayments.some(payment => payment.status != null);
-    const received = qualified
-      ? momoPayments.filter(payment => payment.status === 'CONFIRMED').reduce((sum, payment) => sum + payment.amountPence, 0)
-      : momoPaid;
-    if (received > 0) appendLine(buffer, formatLine('Paid (MoMo)', formatMoney(received, data.business.currency), width));
-    if (qualified) {
-      const pending = pendingMomoReceipt({ invoiceStatus: data.invoice.paymentStatus ?? '', payments: momoPayments });
-      if (pending.label) {
-        appendLine(buffer, formatLine('MoMo', formatMoney(pending.pendingMomoPence, data.business.currency) + ' (pending)', width));
+    if (cardPaid > 0) {
+      appendLine(buffer, formatLine('Paid (card)', formatMoney(cardPaid, data.business.currency), width));
+      for (const payment of data.payments.filter((p) => p.method === 'CARD' && p.amountPence > 0 && p.reference)) {
+        appendLine(buffer, `    Ref: ${sanitize(payment.reference ?? '')}`);
       }
     }
-    for (const payment of momoPayments) {
-      const details = `${payment.network ?? (thermal ? '' : 'MOMO')} ${payment.payerMsisdn ?? ''}`.trim();
-      if (details) appendLine(buffer, `    ${sanitize(details)}`);
-      if (payment.reference) appendLine(buffer, `    Ref: ${sanitize(payment.reference)}`);
+    if (transferPaid > 0) {
+      appendLine(
+        buffer,
+        formatLine('Paid (Bank Transfer)', formatMoney(transferPaid, data.business.currency), width)
+      );
+      for (const payment of data.payments.filter((p) => p.method === 'TRANSFER' && p.amountPence > 0 && p.reference)) {
+        appendLine(buffer, `    Ref: ${sanitize(payment.reference ?? '')}`);
+      }
+    }
+    if (momoPaid > 0) {
+      appendLine(buffer, formatLine('Paid (MoMo)', formatMoney(momoPaid, data.business.currency), width));
+      for (const payment of momoPayments) {
+        const details = `${payment.network ?? 'MOMO'} ${payment.payerMsisdn ?? ''}`.trim();
+        if (details) appendLine(buffer, `    ${sanitize(details)}`);
+        if (payment.reference) appendLine(buffer, `    Ref: ${sanitize(payment.reference)}`);
+      }
     }
   }
   if (data.invoice.changeDuePence && data.invoice.changeDuePence > 0) {
