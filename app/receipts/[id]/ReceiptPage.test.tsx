@@ -45,6 +45,9 @@ it('shows what the customer saved on a discounted VAT-inclusive amount line', as
   expect(screen.getByText('Amount GH₵35.00')).toBeVisible();
   expect(screen.getByText('Discount GH₵5.00')).toBeVisible();
   expect(screen.queryByText('Discount GH₵4.34')).toBeNull();
+  // The printed pre-tax subtotal and discount reconcile to the stored net amount.
+  expect(screen.getByText('−GH₵4.34').parentElement).toHaveTextContent('Discount−GH₵4.34');
+  expect(screen.getByText('Before discounts (excl. VAT)').parentElement).toHaveTextContent('Before discounts (excl. VAT)GH₵30.43');
 });
 
 it.each([
@@ -67,7 +70,7 @@ it.each([
   } as unknown as Awaited<ReturnType<typeof prisma.salesInvoice.findFirst>>);
   render(await ReceiptPage({ params: Promise.resolve({ id: 'sale' }) }));
   expect(screen.queryByText('Paid (cash)')).toBeNull();
-  expect(screen.getByText(label).parentElement).toHaveTextContent('GH₵50.00');
+  for (const row of screen.getAllByText(label)) expect(row.parentElement).toHaveTextContent('GH₵50.00');
 });
 
 it('retains positive cash payments in a mixed receipt', async () => {
@@ -84,6 +87,6 @@ it('retains positive cash payments in a mixed receipt', async () => {
     ], lines: [],
   } as unknown as Awaited<ReturnType<typeof prisma.salesInvoice.findFirst>>);
   render(await ReceiptPage({ params: Promise.resolve({ id: 'sale' }) }));
-  expect(screen.getByText('Paid (cash)').parentElement).toHaveTextContent('GH₵20.00');
-  expect(screen.getByText('Paid (card)').parentElement).toHaveTextContent('GH₵30.00');
+  for (const row of screen.getAllByText('Paid (cash)')) expect(row.parentElement).toHaveTextContent('GH₵20.00');
+  for (const row of screen.getAllByText('Paid (card)')) expect(row.parentElement).toHaveTextContent('GH₵30.00');
 });

@@ -19,7 +19,6 @@ import {
 import { usePosOrderDiscount } from '@/hooks/usePosOrderDiscount';
 import { usePosProductDropdownViewport } from '@/hooks/usePosProductDropdownViewport';
 import { usePosSaleResult } from '@/hooks/usePosSaleResult';
-import { usePosScannerBuffer } from '@/hooks/usePosScannerBuffer';
 import { usePosUndoHistory } from '@/hooks/usePosUndoHistory';
 import { useStagedProductSelection } from '@/hooks/useStagedProductSelection';
 import { getProductBaseUnitId, resolveBarcodeScan } from '@/lib/payments/pos-barcode';
@@ -310,6 +309,9 @@ export default function PosClient({
   } = saleResult;
   const barcodeRef = useRef<HTMLInputElement>(null);
 
+  const [wideTill, setWideTill] = useState(false);
+  const [typingSearch, setTypingSearch] = useState(false);
+
   const cashRef = useRef<HTMLInputElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
   const checkoutCardRef = useRef<HTMLDivElement>(null);
@@ -407,7 +409,16 @@ export default function PosClient({
   }, [productSearch]);
 
   useEffect(() => {
-    barcodeRef.current?.focus({ preventScroll: true });
+    const phone = window.matchMedia?.('(max-width: 767px)');
+    const update = () => {
+      setWideTill(!phone?.matches);
+      setTypingSearch(false);
+      if (barcodeRef.current) barcodeRef.current.inputMode = phone?.matches ? 'text' : 'none';
+    };
+    update();
+    if (!phone?.matches) barcodeRef.current?.focus({ preventScroll: true });
+    phone?.addEventListener?.('change', update);
+    return () => phone?.removeEventListener?.('change', update);
   }, []);
 
   useEffect(() => {
@@ -593,9 +604,7 @@ export default function PosClient({
     setQuickAddBarcode(barcodeValue ?? '');
   }, []);
 
-  useEffect(() => {
-    barcodeRef.current?.focus();
-  }, []);
+
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -1313,6 +1322,13 @@ export default function PosClient({
       return;
     }
 
+    const prepareNextScan = () => {
+      setTypingSearch(false);
+      const input = barcodeRef.current;
+      if (!input || window.matchMedia?.('(max-width: 767px)').matches) return;
+      input.inputMode = 'none';
+      input.focus({ preventScroll: true });
+    };
     beginCompletion();
     setAmbiguousFailure(false);
     setCashQueueRetry(false);
@@ -1398,7 +1414,7 @@ export default function PosClient({
         setProductOptions((prev) => applyOptimisticStock(prev, stockDecrements));
         resetActiveSale({ resetPaymentStatus: true, playSuccessTone: true });
         setSaleAttemptId(nextSaleAttemptId());
-        barcodeRef.current?.focus();
+        prepareNextScan();
         setLastReceiptId(receiptId);
         if (typeof window !== 'undefined') {
           window.localStorage.setItem(lastReceiptStorageKey, receiptId);
@@ -1475,7 +1491,7 @@ export default function PosClient({
           setProductOptions((prev) => applyOptimisticStock(prev, stockDecrements));
           resetActiveSale({ resetPaymentStatus: true, playSuccessTone: true });
           setSaleAttemptId(nextSaleAttemptId());
-          barcodeRef.current?.focus();
+          prepareNextScan();
           showSaleSuccess({ receiptId: offlineId, totalPence: totalDue, transactionNumber: '(Queued offline)' }, 4000);
           window.dispatchEvent(new Event('pos:offline-sale-queued'));
         } catch {
@@ -1740,6 +1756,7 @@ export default function PosClient({
     if (isCompletingSale) return;
     setPhoneCheckoutSheetOpen(false);
     setEditingAmount(null);
+    mobileCartBarRef.current?.focus({ preventScroll: true });
   }, [isCompletingSale]);
 
   useEffect(() => {
@@ -1763,10 +1780,32 @@ export default function PosClient({
     onUndo: handleUndo,
   });
 
-  usePosScannerBuffer({
-    barcodeRef,
-    onScan: handleBarcodeScan,
-  });
+  useEffect(() => {
+    if (!wideTill) return;
+    const resumeScan = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || event.keyCode === 229 ||
+          event.ctrlKey || event.altKey || event.metaKey || event.key === 'Dead' ||
+          (event.key.length !== 1 && event.key !== 'Enter')) return;
+      const neutral = (node: EventTarget | null) =>
+        !node || node === window || node === document || node === document.body || node === document.documentElement;
+      if (!neutral(event.target) || !neutral(document.activeElement) ||
+          document.querySelector('dialog[open], [role="dialog"], [aria-modal="true"]')) return;
+      const input = barcodeRef.current;
+      if (!input || input.disabled || input.readOnly) return;
+      event.preventDefault();
+      input.focus({ preventScroll: true });
+      // Feed the first wedge key through the same key and input handlers as the rest.
+      const handledNatively = input.dispatchEvent(new KeyboardEvent('keydown', {
+        key: event.key, code: event.code, shiftKey: event.shiftKey, bubbles: true, cancelable: true,
+      }));
+      if (handledNatively && event.key.length === 1) {
+        input.setRangeText(event.key, input.selectionStart ?? 0, input.selectionEnd ?? 0, 'end');
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+    };
+    window.addEventListener('keydown', resumeScan);
+    return () => window.removeEventListener('keydown', resumeScan);
+  }, [wideTill]);
 
   // Rotate the online idempotency key when the cashier changes the sale identity.
   // Unchanged retries after an ambiguous failure keep the same key.
@@ -1889,7 +1928,8 @@ export default function PosClient({
             <div ref={productSearchShellRef} className="relative w-full sm:min-w-[200px] sm:flex-1">
               <div className="relative">
                 <input
-                  className="input pr-12 text-base sm:text-lg"
+                  className={`input text-base sm:text-lg ${wideTill ? 'pr-28' : 'pr-12'}`}
+                  inputMode={wideTill && !typingSearch ? 'none' : 'text'}
                   ref={barcodeRef}
                   value={productSearch}
                   onChange={(event) => {
@@ -1916,6 +1956,15 @@ export default function PosClient({
                   aria-label="Scan barcode or search products"
                   aria-controls="pos-product-results"
                 />
+                {wideTill && <button type="button" aria-label="Type product search" aria-pressed={typingSearch}
+                  className="absolute inset-y-0 right-12 min-h-11 min-w-11 rounded-lg border border-slate-300 px-2 font-semibold"
+                  onClick={() => {
+                    setTypingSearch(true);
+                    if (barcodeRef.current) {
+                      barcodeRef.current.inputMode = 'text';
+                      barcodeRef.current.focus();
+                    }
+                  }}>Type</button>}
                 <button
                   type="button"
                   onClick={() => setCameraOpen(true)}
@@ -2444,7 +2493,9 @@ export default function PosClient({
               </div>
             ) : (
               <div
-                className="max-h-none divide-y divide-black/5 scroll-smooth md:max-h-[38vh] md:overflow-y-auto lg:max-h-[45vh]"
+                tabIndex={0}
+                aria-label="Cart items" role="region"
+                className="pos-cart-body max-h-none divide-y divide-black/5 scroll-smooth md:max-h-[38vh] md:overflow-y-auto lg:max-h-[45vh]"
               >
                 {cartDetails.map((line, index) => {
                   const isActive = activeLineId === line.id;
@@ -2484,7 +2535,7 @@ export default function PosClient({
                           {index + 1}
                         </div>
                         <div className="min-w-0 flex-1">
-                          <div className="font-semibold text-sm truncate">{line.product.name}</div>
+                          <div className="pos-cart-product-name font-semibold text-sm truncate">{line.product.name}</div>
                           {line.plateSummary ? <div className="mt-0.5 text-xs text-black/55">{line.plateSummary}</div> : null}
                           <div className="mt-0.5 flex flex-wrap items-center gap-2">
                             <span className="text-xs text-black/40">{formatMoney(line.unitPrice, business.currency)} × {line.unit.name}</span>
@@ -2646,7 +2697,7 @@ export default function PosClient({
             ref={checkoutCardRef}
             data-pos-checkout-card="true"
           >
-            <div className="pos-checkout-fields space-y-3">
+            <div className="pos-checkout-fields space-y-3" tabIndex={0} role="region" aria-label="Checkout fields">
             {showNoTillBlock ? <div role="alert" data-pos-till-block="true" className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-950"><span>{tills.length === 0 ? 'No tills configured for this branch.' : 'Open a till to complete sales.'}</span>{tills.length > 0 ? (business.foodBusiness ? <button type="button" className="btn-primary" onClick={() => { setOpeningTill(true); setOpeningError(''); setOpeningTillId(tills.length === 1 ? tills[0].id : ''); }}>Open till</button> : <Link href="/shifts" className="min-h-11 inline-flex items-center font-semibold underline">Open till →</Link>) : null}</div> : null}
             {openingTill && <fieldset className="space-y-3 rounded-xl border p-3">
               <label className="block">Till to open
@@ -2749,7 +2800,7 @@ export default function PosClient({
                 )}
               </div>
               <details className={`rounded-xl border border-black/10 bg-black/[.02] px-3 py-2 ${cartFilled ? '' : 'max-md:hidden'}`}>
-                <summary className="cursor-pointer text-xs font-semibold text-black/55">
+                <summary className="pos-order-discount cursor-pointer text-xs font-semibold text-black/55">
                   Order discount {orderDiscountType !== 'NONE' ? '· active' : ''}
                 </summary>
                 <div className="mt-2 grid gap-2 sm:grid-cols-[minmax(0,1fr)_8rem_9rem] sm:items-end">

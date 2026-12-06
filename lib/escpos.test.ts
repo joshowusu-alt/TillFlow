@@ -9,10 +9,11 @@ const receipt = {
 };
 
 describe('ESC/POS receipt payments', () => {
-  it('initializes native black text and keeps emphasis on through the entire receipt', () => {
+  it('emphasizes only the business and total on thermal paper', () => {
     const bytes = buildEscPosReceipt({ ...receipt, payments: [{ method: 'CASH', amountPence: 5000 }] });
     const commands = [];
     let emphasized = false;
+    let boldText = '';
     for (let i = 0; i < bytes.length; i++) {
       if (bytes[i] === 0x1b || bytes[i] === 0x1d) {
         const command = bytes[i + 1];
@@ -22,17 +23,17 @@ describe('ESC/POS receipt payments', () => {
         if (command === 0x45) emphasized = bytes[i + 2] === 1;
         i += length - 1;
       } else if (bytes[i] !== 10) {
-        expect(emphasized).toBe(true);
+        if (emphasized) boldText += String.fromCharCode(bytes[i]);
       }
     }
     expect(commands[0]).toEqual([0x1b, 0x40]);
-    expect(commands.filter(c => c[1] === 0x45)).toEqual([[0x1b, 0x45, 1], [0x1b, 0x45, 0]]);
+    expect(boldText).toMatch(/^Test shopTOTAL +GHS 50\.00$/);
     expect(commands.at(-1)).toEqual([0x1d, 0x56, 1]);
   });
   it.each([
     ['MOBILE_MONEY', 'Paid (MoMo)'],
     ['CARD', 'Paid (card)'],
-    ['TRANSFER', 'Paid (Bank Transfer)'],
+    ['TRANSFER', 'Paid (bank transfer)'],
   ])('prints only the positive payment for %s', (method, label) => {
     const printed = new TextDecoder().decode(buildEscPosReceipt({ ...receipt, payments: [
       { method: 'CASH', amountPence: 0 },
@@ -53,4 +54,38 @@ describe('ESC/POS receipt payments', () => {
     expect(printed).toMatch(/Paid \(card\).*GHS 30\.00/);
     expect(printed).not.toContain('ZERO-REF');
   });
+});
+
+it('prints compact thermal rows, including wrapped words, modifiers and discounts', () => {
+  const text = new TextDecoder().decode(buildEscPosReceipt({
+    ...receipt, payments: [], lines: [{ name: 'Long wholegrain sandwich', detail: 'Extra tomato',
+      qtyLabel: '2', unitPricePence: 2500, lineTotalPence: 5000, displayDiscountPence: 50 }],
+  })).replace(/\x1b\x40|\x1b[\x61\x45].|\x1d\x56./gs, '');
+  expect(text.split('\n').filter(row => /sandwich|wholegrain|Extra tomato|Discount|2 x/.test(row))).toMatchInlineSnapshot(`
+    [
+      "2 x Long wholegrain    GHS 50.00",
+      "    sandwich",
+      "    Extra tomato",
+      "Discount               -GHS 0.50",
+    ]
+  `);
+  expect(text).not.toContain('DESCRIPTION');
+  expect(text).not.toContain('\n\n');
+  expect(text.trimEnd().endsWith('Thank you for your business.')).toBe(true);
+});
+
+it('keeps pending mobile money and the return warning distinct on raw thermal slips', () => {
+  const payments = [
+    { method: 'MOBILE_MONEY', amountPence: 1200, status: 'PENDING_MANUAL', reference: 'TEST-PENDING' },
+    { method: 'MOBILE_MONEY', amountPence: 300, status: 'CONFIRMED', reference: 'TEST-CONFIRMED' },
+  ];
+  const print = (returned: boolean) => new TextDecoder().decode(buildEscPosReceipt({
+    ...receipt, payments, returnedLabel: returned ? 'RETURNED / VOIDED' : null,
+    invoice: { ...receipt.invoice, paymentStatus: returned ? 'RETURNED' : 'PART_PAID' },
+  }));
+  expect(print(false)).toMatch(/MoMo +GHS 12\.00 \(pending\)/);
+  expect(print(false)).toMatch(/Paid \(MoMo\) +GHS 3\.00/);
+  expect(print(false)).toContain('TEST-PENDING');
+  expect(print(true)).toContain('RETURNED / VOIDED');
+  expect(print(true)).not.toContain('(pending)');
 });
