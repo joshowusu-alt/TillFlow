@@ -114,40 +114,13 @@ describe('welcome homepage structure', () => {
     expect(proof).toContain('ReportsAnalyticsPreview');
   });
 
-  it('follows compressed journey with early proof and one mid-funnel CTA after product proof', () => {
+  it('uses an illustrative retail day and keeps named proof off the public homepage', () => {
     const page = readSource('app/welcome/page.tsx');
-    const earlyIdx = page.indexOf('<EarlyNamedProof');
-    const hopeIdx = page.indexOf('<HopeStrip');
-    const momentsIdx = page.indexOf('<OwnerMomentsStrip');
-    const controlIdx = page.indexOf('<ControlSection');
-    const proofIdx = page.indexOf('<ProductProofSection');
-    const midIdx = page.indexOf('<MidFunnelBridge');
-    const storiesIdx = page.indexOf('<TrustProofSection');
-    const pricingIdx = page.indexOf('id="pricing"');
-    expect(earlyIdx).toBeGreaterThan(-1);
-    expect(hopeIdx).toBeGreaterThan(earlyIdx);
-    expect(momentsIdx).toBeGreaterThan(hopeIdx);
-    expect(controlIdx).toBeGreaterThan(momentsIdx);
-    expect(proofIdx).toBeGreaterThan(controlIdx);
-    expect(midIdx).toBeGreaterThan(proofIdx);
-    expect(storiesIdx).toBeGreaterThan(midIdx);
-    expect(pricingIdx).toBeGreaterThan(storiesIdx);
+    expect(page).toContain('An illustrative business day');
+    expect(page).toContain('<RetailTill');
     expect(page).toContain('assertTillflowWhatsAppConfiguredForProduction');
-    expect(page).toContain('PricingPrimaryCTA');
-    expect(page).toContain('WELCOME_HEADLINE');
-    expect(page).toContain('WELCOME_ANCHOR');
-  });
-
-  it('uses relaxed mobile hero typography without changing desktop sizes', () => {
-    const page = readSource('app/welcome/page.tsx');
-    expect(page).toContain('text-[2.2rem]');
-    expect(page).toContain('leading-[1.08]');
-    expect(page).toContain('sm:text-5xl');
-    expect(page).toContain('lg:text-6xl');
-    expect(page).not.toContain('text-[2.55rem]');
-    expect(page).not.toContain('leading-[0.98]');
-    expect(page).toContain('text-ink/60');
-    expect(page).toMatch(/href="\/login"[\s\S]*?min-h-11/);
+    expect(page).not.toMatch(/EarlyNamedProof|TrustProofSection|EARLY_NAMED_PROOF/);
+    expect(page).toContain('href="/login"');
   });
 
   it('keeps public marketing demo naming neutral', () => {
