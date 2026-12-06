@@ -590,6 +590,31 @@ describe('PosClient desktop layout', () => {
   });
 
 
+  it('rearms scan mode without focusing on a wide touch till when activation has no pointer history', async () => {
+    const original = Object.getOwnPropertyDescriptor(window, 'matchMedia');
+    mockPhoneViewport(false, true);
+    try {
+      mockedCompleteSaleAction.mockResolvedValueOnce({
+        success: true,
+        data: { receiptId: 'fixture', totalPence: 250, transactionNumber: 'TEST' },
+      });
+      render(<PosClient {...baseProps} />);
+      const search = screen.getByLabelText('Scan barcode or search products');
+      expect(search).toHaveAttribute('inputmode', 'none');
+      fireEvent.click(screen.getByRole('button', { name: 'Type product search' }));
+      expect(search).toHaveFocus();
+      expect(search).toHaveAttribute('inputmode', 'text');
+      await addCocaColaToCart();
+      fireEvent.click(screen.getByTestId('pos-complete-checkout'));
+      await screen.findByTestId('pos-sale-complete');
+      expect(search).toHaveAttribute('inputmode', 'none');
+      expect(search).not.toHaveFocus();
+    } finally {
+      if (original) Object.defineProperty(window, 'matchMedia', original);
+      else Reflect.deleteProperty(window, 'matchMedia');
+    }
+  });
+
   it('completes an exact-cash sale with one primary action and only resets after success', async () => {
     mockedCompleteSaleAction.mockResolvedValue({
       success: true,
@@ -656,12 +681,12 @@ describe('PosClient desktop layout', () => {
   });
 });
 
-function mockPhoneViewport(isPhone: boolean) {
+function mockPhoneViewport(isPhone: boolean, wideTouch = false) {
   Object.defineProperty(window, 'matchMedia', {
     writable: true,
     configurable: true,
     value: vi.fn().mockImplementation((query: string) => {
-      const matches = isPhone && query.includes('max-width: 767px');
+      const matches = (isPhone && query.includes('max-width: 767px')) || (wideTouch && query.includes('any-pointer: coarse'));
       return {
         matches,
         media: query,

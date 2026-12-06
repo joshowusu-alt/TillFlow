@@ -178,7 +178,8 @@ export default function ReceiptClient({
         invoice,
         lines,
         payments,
-        template
+        template,
+        returnedLabel: isReturned ? deletedLabel ?? 'RETURNED / VOIDED - not a valid sale' : null,
       });
       const hex = toHexString(bytes);
       await printRawEscPos(business.printerName ?? null, hex);
@@ -202,7 +203,7 @@ export default function ReceiptClient({
         durationMs: Date.now() - startedAt,
       });
     }
-  }, [business, cashier, customer, invoice, lines, payments, store, template]);
+  }, [business, cashier, customer, invoice, lines, payments, store, template, isReturned, deletedLabel]);
 
   useEffect(() => {
     if (typeof window !== 'undefined' && autoPrint) {
@@ -326,7 +327,7 @@ export default function ReceiptClient({
       <div className="receipt-content text-black font-normal">
       {isReturned && <p className="text-center font-bold text-sm">{deletedLabel ?? 'RETURNED / VOIDED — not a valid sale'}</p>}
       <div className="text-center">
-        <div className="text-[10px] font-bold uppercase tracking-[0.34em]">
+        <div className="slip-omit text-[10px] font-bold uppercase tracking-[0.34em]">
           Sales Receipt
         </div>
         <h1 className="mt-2 text-xl font-display font-bold">{business.name}</h1>
@@ -338,16 +339,20 @@ export default function ReceiptClient({
       </div>
 
       <div className="mt-5 rounded-xl border border-black/10 px-3 py-3">
-        <div className="text-[10px] font-bold uppercase tracking-[0.24em]">
+        <div className="slip-omit text-[10px] font-bold uppercase tracking-[0.24em]">
           Receipt Details
         </div>
-        <div className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[11px]">
-          <div className="font-bold">Receipt</div>
-          <div className="text-right font-mono">{receiptReference}</div>
-          <div className="font-bold">Date</div>
-          <div className="text-right">{formatDateTime(new Date(invoice.createdAt))}</div>
-          <div className="font-bold">Cashier</div>
-          <div className="text-right">{cashier.name}</div>
+        <div className="slip-details mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[11px]">
+          <div className="slip-only slip-meta">
+            <div><strong>Receipt {receiptReference}</strong> · {formatDateTime(new Date(invoice.createdAt))}</div>
+            <div>Cashier: {cashier.name}</div>
+          </div>
+          <div className="slip-omit font-bold">Receipt</div>
+          <div className="slip-omit text-right font-mono">{receiptReference}</div>
+          <div className="slip-omit font-bold">Date</div>
+          <div className="slip-omit text-right">{formatDateTime(new Date(invoice.createdAt))}</div>
+          <div className="slip-omit font-bold">Cashier</div>
+          <div className="slip-omit text-right">{cashier.name}</div>
           {customer ? (
             <>
               <div className="font-bold">Customer</div>
@@ -364,12 +369,12 @@ export default function ReceiptClient({
       </div>
 
       <div className="mt-5">
-        <div className="text-[10px] font-bold uppercase tracking-[0.24em]">
+        <div className="slip-omit text-[10px] font-bold uppercase tracking-[0.24em]">
           Items
         </div>
         <div className="mt-2 overflow-hidden rounded-xl border border-black/10">
           <div
-            className={`grid ${itemGridClass} gap-x-2 border-b border-black/10 bg-black/[0.03] px-2 py-2 text-[10px] font-bold uppercase tracking-[0.16em]`}
+            className={`slip-omit grid ${itemGridClass} gap-x-2 border-b border-black/10 bg-black/[0.03] px-2 py-2 text-[10px] font-bold uppercase tracking-[0.16em]`}
           >
             <div>#</div>
             <div>Description</div>
@@ -383,11 +388,11 @@ export default function ReceiptClient({
               return (
                 <div
                   key={`${line.name}-${index}`}
-                  className={`grid ${itemGridClass} gap-x-2 px-2 py-2 text-[11px]`}
+                  className={`slip-item grid ${itemGridClass} gap-x-2 px-2 py-2 text-[11px]`}
                 >
-                  <div className="font-mono">{index + 1}</div>
+                  <div className="slip-omit font-mono">{index + 1}</div>
                   <div className="min-w-0">
-                    <div className="font-bold leading-tight text-black">{line.name}</div>
+                    <div className="font-bold leading-tight text-black"><span className="slip-only">{line.qtyLabel} × </span>{line.name}</div>
                     {line.detail ? <div className="mt-0.5 text-[10px] leading-tight">{line.detail}</div> : null}
                     {discountPence > 0 ? (
                       <div className="mt-1 text-[10px] leading-tight font-bold">
@@ -395,7 +400,7 @@ export default function ReceiptClient({
                       </div>
                     ) : null}
                   </div>
-                  <div className="text-right leading-tight">{line.qtyLabel}</div>
+                  <div className="slip-omit text-right leading-tight">{line.qtyLabel}</div>
                   <div className="text-right font-mono font-bold text-black">
                     {formatMoney(line.lineTotalPence, business.currency)}
                   </div>
@@ -407,10 +412,10 @@ export default function ReceiptClient({
       </div>
 
       <div className="mt-5 rounded-xl border border-black/10 px-3 py-3 text-xs">
-        <div className="text-[10px] font-bold uppercase tracking-[0.24em]">
+        <div className="slip-omit text-[10px] font-bold uppercase tracking-[0.24em]">
           Totals
         </div>
-        <div className="mt-2 space-y-1">
+        <div className="slip-money mt-2 space-y-1">
           <div className="flex justify-between">
             <span className="font-bold">Net subtotal</span>
             <span>{formatMoney(invoice.subtotalPence, business.currency)}</span>
@@ -441,10 +446,10 @@ export default function ReceiptClient({
       </div>
 
       <div className="mt-4 rounded-xl border border-black/10 px-3 py-3 text-xs">
-        <div className="text-[10px] font-bold uppercase tracking-[0.24em]">
+        <div className="slip-omit text-[10px] font-bold uppercase tracking-[0.24em]">
           Payments
         </div>
-        <div className="mt-2 space-y-1">
+        <div className="slip-money mt-2 space-y-1">
           {cashPaid > 0 ? (
             <div className="flex justify-between">
               <span className="font-bold">Paid (cash)</span>
@@ -513,7 +518,7 @@ export default function ReceiptClient({
       </div>
 
       {invoice.changeDuePence != null && invoice.changeDuePence > 0 ? (
-        <div className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-bold">
+        <div className="slip-money mt-3 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-bold">
           <div className="flex justify-between">
             <span>Change Due</span>
             <span>{formatMoney(invoice.changeDuePence, business.currency)}</span>
@@ -523,7 +528,7 @@ export default function ReceiptClient({
 
       {business.momoNumber && momoPaid > 0 ? (
         <div className="mt-3 rounded border border-yellow-300 bg-yellow-50 p-2 text-center text-xs">
-          <div className="font-bold">Mobile Money Payment</div>
+          <div className="slip-omit font-bold">Mobile Money Payment</div>
           <div>
             <strong>{business.momoProvider ?? 'MoMo'}:</strong> {business.momoNumber}
           </div>
@@ -559,7 +564,7 @@ export default function ReceiptClient({
         </div>
       )}
 
-      <div className="mt-6 text-center text-xs">Thank you for shopping with us.</div>
+      <div className="slip-footer mt-6 text-center text-xs">Thank you for shopping with us.</div>
       </div>
     </div>
   );

@@ -13,6 +13,7 @@ const path = '/tests/fixtures/receipt-print/index.html';
 async function run() {
   fs.mkdirSync(output, { recursive: true });
   const browser = await chromium.launch();
+  const screenBaselines = new Map();
   try {
     for (const [version, port] of [['before', 4177], ['after', 4178]]) {
       for (const { name, template, ...options } of sizes) {
@@ -21,7 +22,7 @@ async function run() {
         await page.goto(`http://127.0.0.1:${port}${path}${template ? `?template=${template}` : ''}`);
         await page.getByText('Sale Complete!', { exact: true }).waitFor();
         const retry = page.getByRole('button', { name: 'Retry Direct Print' });
-        if (version === 'before' || name.startsWith('desktop')) {
+        if (name.startsWith('desktop')) {
           await retry.waitFor();
           assert.equal(await page.evaluate(() => window.receiptEvidence.connections), 1);
         } else {
@@ -36,6 +37,10 @@ async function run() {
           assert.equal(await page.evaluate(() => window.receiptEvidence.browserPrints), 1);
           assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
         }
+        await page.evaluate(() => document.fonts.ready);
+        const receiptImage = await page.locator('.receipt-content').screenshot({ animations: 'disabled' });
+        if (version === 'before') screenBaselines.set(name, receiptImage);
+        else assert(receiptImage.equals(screenBaselines.get(name)), `Screen receipt changed at ${name}`);
         await page.screenshot({ path: `${output}/${version}-${name}.png`, fullPage: true });
         if (name.startsWith('phone') || name.startsWith('desktop')) {
           await page.emulateMedia({ media: 'print' });
@@ -61,8 +66,57 @@ async function run() {
             }
           }
           await page.screenshot({ path: `${output}/${version}-print-${name}.png`, fullPage: true });
-          await page.pdf({ path: `${output}/${version}-receipt-${name}.pdf`, ...(template === 'A4' ? { format: 'A4' } : { width: '80mm', height: '300mm' }), printBackground: true });
+          if (template === 'A4') await page.pdf({ path: `${output}/${version}-receipt-${name}.pdf`, format: 'A4', printBackground: true });
         }
+        await page.close();
+      }
+    }
+    for (const width of [80, 58]) {
+      for (const variant of ['plain', 'long', 'returned']) {
+        const page = await browser.newPage({ viewport: { width: Math.round(width * 96 / 25.4), height: 844 } });
+        await page.goto(`http://127.0.0.1:4178${path}?variant=${variant}`);
+        await page.emulateMedia({ media: 'print' });
+        const slip = page.locator('.receipt-thermal');
+        await slip.waitFor();
+        const visible = await slip.innerText();
+        for (const label of ['Receipt Details', 'Description', 'WhatsApp', 'Sale Complete!', 'Sales Receipt']) {
+          assert(!visible.includes(label), label);
+        }
+        for (const label of ['Main Branch', '0000000000', 'SAL-000001', 'Demo Cashier', '1 ×', 'Net subtotal', 'Paid (cash)', 'Thank you for shopping with us.']) {
+          assert(visible.includes(label), label);
+        }
+        if (variant === 'long') {
+          for (const label of ['WholegrainMultiseedBread', 'Large portion', 'Discount', 'VAT', 'Change Due', 'DEMO-CARD', 'DEMO-BANK', 'DEMO-MOMO', 'MoMo confirmation pending']) assert(visible.includes(label), label);
+        }
+        if (variant === 'returned') assert(visible.includes('RETURNED / VOIDED'));
+        if (variant === 'plain') assert(!/Discount|VAT|Change Due|Demo address/.test(visible));
+        const metrics = await slip.evaluate(root => {
+          const bounds = root.getBoundingClientRect();
+          const content = root.querySelector('.receipt-content');
+          const range = document.createRange();
+          const nodes = document.createTreeWalker(content, NodeFilter.SHOW_TEXT);
+          const clipped = [];
+          while (nodes.nextNode()) {
+            range.selectNodeContents(nodes.currentNode);
+            for (const rect of range.getClientRects()) {
+              if (rect.width && (rect.left < bounds.left || rect.right > bounds.right + 0.5)) clipped.push(nodes.currentNode.textContent);
+            }
+          }
+          const footer = root.querySelector('.slip-footer').getBoundingClientRect();
+          return { width: bounds.width, height: bounds.height, tail: bounds.bottom - footer.bottom,
+            footerHeight: footer.height, metadataHeight: root.querySelector('.slip-meta').getBoundingClientRect().height,
+            docHeight: document.body.getBoundingClientRect().height, clipped };
+        });
+        assert.deepEqual(metrics.clipped, []);
+        assert(metrics.metadataHeight < 28 && metrics.footerHeight < 14, JSON.stringify(metrics));
+        assert(metrics.tail < 5 && metrics.docHeight <= metrics.height + 1, JSON.stringify(metrics));
+        const prefix = `${output}/thermal-${width}mm-${variant}`;
+        await slip.screenshot({ path: prefix + '.png' });
+        // PDF needs a finite sheet; only the test uses the measured content length.
+        const pdf = await page.pdf({ path: prefix + '.pdf', width: `${width}mm`, height: `${Math.ceil(metrics.height + 1)}px`,
+          displayHeaderFooter: false, printBackground: true });
+        assert.equal((pdf.toString('latin1').match(/\/Type\s*\/Page\b/g) ?? []).length, 1);
+        console.log(`${width}mm ${variant}`, JSON.stringify(metrics));
         await page.close();
       }
     }
