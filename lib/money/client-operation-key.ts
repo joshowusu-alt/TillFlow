@@ -96,11 +96,12 @@ export function consumeMoneyOperationKey(scope: string) {
  * A refresh of the same `?pay=` does not retire the key minted for that success,
  * so a retry that is still unresolved keeps the in-flight key.
  */
-export function settleMoneyOperationKey(scope: string, payNonce?: string | null) {
+export function settleMoneyOperationKey(scope: string, payNonce?: string | null, expectedKey?: string | null) {
   if (typeof window === 'undefined') return;
   try {
     const existing = readStoredMoneyOperationKey(scope);
     if (!existing || existing.settled) return;
+    if (expectedKey && existing.key !== expectedKey) return;
     const pay = payNonce?.trim() || null;
     if (pay && existing.mintedForPay === pay) return;
     if (!pay && !existing.consumed) return;
@@ -111,7 +112,7 @@ export function settleMoneyOperationKey(scope: string, payNonce?: string | null)
 }
 
 /** Success pages that do not mount the payment form still retire that record's in-flight keys. */
-export function consumeMoneyOperationKeysForRecord(recordId: string, payNonce?: string | null) {
+export function consumeMoneyOperationKeysForRecord(recordId: string, payNonce?: string | null, expectedKey?: string | null) {
   if (typeof window === 'undefined') return;
   const id = recordId.trim();
   if (!id) return;
@@ -120,7 +121,7 @@ export function consumeMoneyOperationKeysForRecord(recordId: string, payNonce?: 
     for (const storageKey of Object.keys(window.sessionStorage)) {
       if (!storageKey.startsWith(prefix)) continue;
       const scope = storageKey.slice(prefix.length);
-      if (scope.endsWith(`:${id}`)) settleMoneyOperationKey(scope, payNonce);
+      if (scope.endsWith(`:${id}`)) settleMoneyOperationKey(scope, payNonce, expectedKey);
     }
   } catch {
     // Ignore storage failures in private mode.

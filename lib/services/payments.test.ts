@@ -33,6 +33,7 @@ const { prismaMock, postJournalEntryMock, recordCashDrawerEntryTxMock, reserveNe
     till: { findFirst: vi.fn() },
     shift: {
       findFirst: vi.fn(),
+      findMany: vi.fn().mockResolvedValue([{ id: 'shift-1', tillId: 'till-1' }]),
     },
     auditLog: {
       create: vi.fn(),
@@ -193,7 +194,7 @@ describe('payments service', () => {
       businessId: 'biz-1',
       storeId: 'store-1',
       totalPence: 10000,
-      payments: [{ amountPence: 9000 }],
+      payments: [{ amountPence: 9000, status: 'CONFIRMED' }],
     });
 
     const payments: PaymentInput[] = [{ method: 'CASH', amountPence: 2000 }];
@@ -205,6 +206,19 @@ describe('payments service', () => {
     expect(prismaMock.salesPayment.createMany).not.toHaveBeenCalled();
     expect(prismaMock.salesPayment.create).not.toHaveBeenCalled();
     expect(prismaMock.salesInvoice.update).not.toHaveBeenCalled();
+  });
+
+  it('reserves pending MoMo without posting it as confirmed cash or bank receipts', async () => {
+    prismaMock.salesInvoice.findFirst.mockResolvedValue({
+      id: 'sale-1', businessId: 'biz-1', storeId: 'store-1', totalPence: 10000,
+      paymentStatus: 'PART_PAID',
+      payments: [{ amountPence: 4000, status: 'CONFIRMED' }, { amountPence: 2000, status: 'PENDING_MANUAL' }],
+    });
+    await expect(recordCustomerPayment('biz-1', 'sale-1',
+      [{ method: 'TRANSFER', amountPence: 4001 }], 'user-1',
+      { idempotencyKey: 'pending-reservation' })).rejects.toThrow('Payment exceeds outstanding balance');
+    expect(prismaMock.salesPayment.create).not.toHaveBeenCalled();
+    expect(postJournalEntryMock).not.toHaveBeenCalled();
   });
 
   it('uses the supplier payment effective date for its journal', async () => {
@@ -691,6 +705,9 @@ describe('payments service', () => {
         referenceId: 'sale-1',
       })
     );
+    expect(prismaMock.shift.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ userId: 'user-1', status: 'OPEN' }),
+    }));
     const journalLines = postJournalEntryMock.mock.calls[0][0].lines;
     expect(journalLines).toEqual(
       expect.arrayContaining([
@@ -733,6 +750,21 @@ describe('payments service', () => {
       data: expect.objectContaining({ status: 'PENDING_MANUAL', ledgerTreatment: 'CONFIRMED_RECEIPTS_AR_V1' }),
     }));
   });
+
+  it.each([{ shifts: [] }, { shifts: [{ id: 'a', tillId: 'a' }, { id: 'b', tillId: 'b' }] }])(
+    'blocks cash collection without one unambiguous actor shift ($shifts)', async ({ shifts }) => {
+      prismaMock.salesInvoice.findFirst.mockResolvedValue({
+        id: 'sale-1', businessId: 'biz-1', storeId: 'store-1',
+        tillId: 'old-till', totalPence: 10000, payments: [],
+      });
+      prismaMock.shift.findMany.mockResolvedValueOnce(shifts);
+      await expect(recordCustomerPayment('biz-1', 'sale-1',
+        [{ method: 'CASH', amountPence: 1000 }], 'user-1',
+        { idempotencyKey: 'blocked-shift' })).rejects.toThrow(/shift/i);
+      expect(prismaMock.salesPayment.create).not.toHaveBeenCalled();
+      expect(recordCashDrawerEntryTxMock).not.toHaveBeenCalled();
+    },
+  );
 
   it('replays an identical customer receipt without additional financial effects', async () => {
     const { buildCustomerPaymentPayloadHash } = await import('./money-idempotency');

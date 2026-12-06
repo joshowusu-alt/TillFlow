@@ -29,20 +29,36 @@ async function main() {
     await page.waitForURL(url => !url.pathname.startsWith('/login'));
     await page.locator('#main-content h1').first().waitFor({ timeout: 30_000 });
     const destinations = [
-      { group: null, href: '/home', setupHref: '/onboarding' },
+      { group: null, href: '/reports' },
       { group: 'Stock', href: '/products' },
       { group: 'Stock', href: '/inventory' },
       { group: 'Stock', href: '/purchases' },
       { group: 'Money', href: '/payments/customer-receipts' },
       { group: 'Money', href: '/payments/supplier-payments' },
       { group: 'People', href: '/customers' },
-      { group: null, href: '/reports' },
       { group: 'Admin', href: '/settings' },
+      { group: null, href: '/home', setupHref: '/onboarding' },
     ];
     for (const route of destinations) {
-      if (route.group) await page.getByRole('button', { name: route.group, exact: true }).click();
+      // A fresh owner can already be on /onboarding, the final destination of Home.
+      // Start each click elsewhere so the old heading cannot satisfy the navigation check.
+      const startingPath = new URL(page.url()).pathname;
+      assert(startingPath !== route.href && startingPath !== route.setupHref, `Already on destination for ${route.href}`);
+      if (route.group) {
+        const trigger = page.getByRole('button', { name: route.group, exact: true });
+        await trigger.click();
+        await trigger.and(page.locator('[aria-expanded="true"]')).waitFor({ state: 'visible' });
+        const panel = page.locator('.shell-dropdown-panel:visible');
+        await panel.waitFor({ state: 'visible' });
+        await panel.evaluate(async element => {
+          const finite = element.getAnimations({ subtree: true }).filter(animation => animation.effect?.getTiming().iterations !== Infinity);
+          await Promise.allSettled(finite.map(animation => animation.finished));
+        });
+      }
       const start = Date.now();
-      const link = page.locator(`nav a[href="${route.href}"], nav a[href^="${route.href}?"]`).first();
+      const scope = route.group ? '.shell-dropdown-panel:visible' : 'nav';
+      const link = page.locator(`${scope} a[href="${route.href}"], ${scope} a[href^="${route.href}?"]`).first();
+      await link.click({ trial: true });
       await link.click();
       await page.waitForURL(url => url.pathname === route.href || url.pathname === route.setupHref);
       await page.locator('#main-content h1').first().waitFor({ timeout: 30_000 });

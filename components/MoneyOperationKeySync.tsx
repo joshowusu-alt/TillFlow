@@ -13,10 +13,11 @@ export default function MoneyOperationKeySync() {
   const params = useSearchParams();
   const paid = params?.get('paid') ?? '';
   const pay = params?.get('pay') ?? '';
+  const operationKey = params?.get('op') ?? '';
 
   useEffect(() => {
-    if (paid) consumeMoneyOperationKeysForRecord(paid, pay);
-  }, [paid, pay]);
+    if (paid) consumeMoneyOperationKeysForRecord(paid, pay, operationKey);
+  }, [paid, pay, operationKey]);
 
   return null;
 }

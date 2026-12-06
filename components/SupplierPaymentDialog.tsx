@@ -19,6 +19,7 @@ type Props = {
   remainingPence: number;
   returnTo?: string;
   openTills?: OpenTillOption[];
+  actorId?: string;
 };
 
 export default function SupplierPaymentDialog({
@@ -34,6 +35,7 @@ export default function SupplierPaymentDialog({
   remainingPence,
   returnTo,
   openTills = [],
+  actorId,
 }: Props) {
   const [open, setOpen] = useState(false);
   // The dialog is portalled to <body>: the trigger lives inside a table row whose
@@ -57,13 +59,13 @@ export default function SupplierPaymentDialog({
       </button>
       {open && portalTarget ? createPortal(
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          className="overlay-shell fixed inset-0 z-[60] flex items-center justify-center overflow-y-auto bg-black/50 p-4"
           role="dialog"
           aria-modal="true"
           aria-label={`Supplier payment ${purchaseNumber}`}
           data-supplier-payment-dialog={invoiceId}
         >
-          <div className="w-full max-w-lg rounded-2xl bg-white p-5 shadow-xl">
+          <div className="max-h-full w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-5 shadow-xl">
             <div className="flex items-start justify-between gap-3">
               <div>
                 <div className="text-[11px] font-semibold uppercase tracking-[0.16em] text-black/40">
@@ -89,6 +91,7 @@ export default function SupplierPaymentDialog({
             />
             <div className="mt-4">
               <SupplierPaymentForm
+                actorId={actorId}
                 invoiceId={invoiceId}
                 today={today}
                 returnTo={returnTo}

@@ -1,6 +1,7 @@
 import { ensureFundingAccount, lockFundingBalance, type PurchaseCashSource } from './purchase-funding';
 import { createHash } from 'crypto';
 import { receiptLedgerFields, settledReceiptSplit } from '@/lib/payments/receipt-ledger';
+import { receivableCollectionBalance } from '@/lib/reports/receivables-balance';
 import { prisma } from '@/lib/prisma';
 import { purchaseSettlementCharge } from '@/lib/reports/payables-balance';
 import { ACCOUNT_CODES, postJournalEntry } from '@/lib/accounting';
@@ -91,6 +92,8 @@ export type RecordSupplierPaymentResult = {
 
 export type RecordCustomerPaymentOptions = {
   idempotencyKey: string;
+  actorRole?: string;
+  actorName?: string | null;
 };
 
 /** Rollout freeze: set TILLFLOW_SUPPLIER_PAYMENT_WRITES=0 during mixed-version cutover. */
@@ -269,6 +272,7 @@ async function recordCustomerPaymentImpl(
 
   try {
     return await prisma.$transaction(async (tx) => {
+      await lockSalesInvoiceForUpdate(tx as any, businessId, invoiceId);
       const existingInTx = await findMoneyIdempotency(tx as any, businessId, idempotencyKey);
       if (existingInTx) {
         replayOrConflict(existingInTx, {
@@ -282,8 +286,6 @@ async function recordCustomerPaymentImpl(
         return replayed;
       }
 
-      await lockSalesInvoiceForUpdate(tx as any, businessId, invoiceId);
-
       const invoice = await tx.salesInvoice.findFirst({
         where: { id: invoiceId, businessId },
         include: { payments: true },
@@ -293,26 +295,26 @@ async function recordCustomerPaymentImpl(
         throw new UserError('Cannot record payments against a returned or voided invoice.');
       }
 
-      const previouslyPaid = sumAmountPence(invoice.payments);
       const newPaid = sumAmountPence(newPayments);
-      if (previouslyPaid + newPaid > invoice.totalPence) {
+      if (newPaid > receivableCollectionBalance(invoice).collectablePence) {
         throw new Error('Payment exceeds outstanding balance');
       }
 
       let openShift: { id: string; tillId: string } | null = null;
       if (split.cashPence > 0) {
         if (!actorUserId) {
-          throw new Error('Open shift is required before recording cash customer payments.');
+          throw new UserError('Open a shift to collect cash');
         }
-        openShift = await getOpenCashShiftForPayment(tx, {
-          businessId,
-          storeId: invoice.storeId,
-          userId: actorUserId,
-          fallbackTillId: invoice.tillId,
+        const shifts = await tx.shift.findMany({
+          where: { userId: actorUserId, status: 'OPEN',
+            till: { active: true, storeId: invoice.storeId, store: { businessId } } },
+          select: { id: true, tillId: true },
+          take: 2,
         });
-        if (!openShift) {
-          throw new Error('Open shift is required before recording cash customer payments.');
+        if (shifts.length !== 1) {
+          throw new UserError(shifts.length === 0 ? 'Open a shift to collect cash' : 'Close extra shifts before collecting cash');
         }
+        openShift = shifts[0];
       }
 
       await assertMoneyMovementTenantChain(tx as any, {
@@ -361,9 +363,10 @@ async function recordCustomerPaymentImpl(
 
       const persisted = await tx.salesPayment.findMany({
         where: { salesInvoiceId: invoice.id },
-        select: { id: true, amountPence: true },
+        select: { id: true, amountPence: true, status: true },
       });
-      const totalPaid = sumAmountPence(persisted);
+      const balance = receivableCollectionBalance({ ...invoice, payments: persisted });
+      const totalPaid = balance.paidPence + balance.pendingPence;
       if (totalPaid > invoice.totalPence) {
         throw new Error('Payment exceeds outstanding balance');
       }
@@ -387,6 +390,14 @@ async function recordCustomerPaymentImpl(
         prismaClient: tx as any,
       });
 
+      await tx.auditLog.create({ data: {
+        businessId, userId: actorUserId,
+        userName: options?.actorName ?? 'Unknown', userRole: options?.actorRole ?? 'UNKNOWN',
+        action: 'CUSTOMER_RECEIPT', entity: 'SalesInvoice', entityId: invoice.id,
+        branchId: invoice.storeId,
+        details: JSON.stringify({ paymentIds: createdPaymentIds, amountPence: split.totalPence,
+          confirmedPence: settledSplit.totalPence, shiftId: openShift?.id, idempotencyKey }),
+      } });
       await insertMoneyIdempotency(tx as any, {
         businessId,
         key: idempotencyKey,

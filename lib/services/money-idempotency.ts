@@ -90,6 +90,7 @@ export function buildExpensePaymentPayloadHash(parts: {
   amountPence: number;
   reference: string;
   userId: string;
+  fundingIdentity?: string;
 }): string {
   return hashCanonicalParts([
     parts.businessId,
@@ -99,6 +100,7 @@ export function buildExpensePaymentPayloadHash(parts: {
     String(parts.amountPence),
     parts.reference,
     parts.userId,
+    ...(parts.fundingIdentity ? [parts.fundingIdentity] : []),
   ]);
 }
 
@@ -112,6 +114,7 @@ export function buildExpenseCreatePayloadHash(parts: {
   vendorName: string;
   reference: string;
   userId: string;
+  fundingIdentity?: string;
 }): string {
   return hashCanonicalParts([
     parts.businessId,
@@ -124,6 +127,7 @@ export function buildExpenseCreatePayloadHash(parts: {
     parts.vendorName,
     parts.reference,
     parts.userId,
+    ...(parts.fundingIdentity ? [parts.fundingIdentity] : []),
   ]);
 }
 

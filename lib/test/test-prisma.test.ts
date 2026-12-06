@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { PrismaClient } from '@prisma/client';
 import { DatabaseTargetRefusedError, PRISMA_URL_ENV_KEYS, TEST_DATABASE_OVERRIDE_KEY } from '@/lib/database-target-guard';
-import { generatedClientDatasource, openTestPrismaClient, runTestTeardown } from './test-prisma';
+import { canRunLivePostgresTests, generatedClientDatasource, openTestPrismaClient, runTestTeardown } from './test-prisma';
 import { prepareVitestDatabaseEnv, UNIT_SQLITE_DEFAULT_URL } from './vitest-database-env';
 
 const PROD_POOLED = 'postgresql://user:secret@ep-fancy-darkness-abyuvjxt-pooler.eu-west-2.aws.neon.tech/neondb?sslmode=require';
@@ -15,6 +15,9 @@ function fakeClient() {
 }
 
 describe('openTestPrismaClient — the guard runs before any client exists', () => {
+  it('fails closed rather than skipping a required PostgreSQL suite on a SQLite target', () => {
+    expect(() => canRunLivePostgresTests(envOf({ DATABASE_URL: UNIT_SQLITE_DEFAULT_URL, TILLFLOW_INCLUDE_PG_TESTS: '1' }))).toThrow(DatabaseTargetRefusedError);
+  });
   it('refuses a Production target without ever constructing a client', async () => {
     const construct = vi.fn(() => fakeClient());
     const env = envOf({ DATABASE_URL: PROD_DIRECT, POSTGRES_PRISMA_URL: PROD_POOLED });

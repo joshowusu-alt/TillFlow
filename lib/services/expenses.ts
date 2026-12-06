@@ -21,6 +21,7 @@ import {
   sumAmountPence,
 } from './money-idempotency';
 import { reserveNextDocumentNumber } from './document-numbers';
+import { ensureFundingAccount, lockFundingBalance, type PurchaseCashSource } from './purchase-funding';
 import {
   assertExpenseStateMatchesAmounts,
   assertNoOverpayment,
@@ -57,12 +58,16 @@ export type ExpenseInput = {
   reference?: string | null;
   attachmentPath?: string | null;
   notes?: string | null;
-  /** Required for durable replay when the first payment is externally repeatable. */
+  /** Stable identity for repeatable expense submissions, including unpaid expenses. */
   idempotencyKey?: string;
   inventoryLossOverride?: boolean;
   inventoryLossOverrideReason?: string | null;
   sourceAdjustmentId?: string | null;
   actorRole?: string | null;
+  actorName?: string | null;
+  cashSource?: PurchaseCashSource;
+  cashHolderId?: string;
+  fundingOwnerId?: string;
 };
 
 export async function createExpense(input: ExpenseInput) {
@@ -126,7 +131,6 @@ async function createExpenseImpl(input: ExpenseInput) {
       select: { id: true },
     });
     if (!adjustment) throw new Error(INVENTORY_LOSS_ADJUSTMENT_NOT_FOUND_MSG);
-    await assertSourceAdjustmentAvailable(prisma as any, sourceAdjustmentId, input.businessId);
   }
 
   const persistedNotes = composeInventoryLossNotes(input.notes, input.inventoryLossOverrideReason);
@@ -136,7 +140,9 @@ async function createExpenseImpl(input: ExpenseInput) {
     throw new Error(EXPENSE_PAYMENT_METHOD_REQUIRED_MSG);
   }
   const method = hasFirstPayment ? input.method! : null;
-  const idempotencyKey = hasFirstPayment && input.idempotencyKey
+  const cashSource = input.cashSource || 'TILL';
+  if (cashSource !== 'TILL' && method !== 'CASH') throw new Error('External cash funding is only for cash payments.');
+  const idempotencyKey = input.idempotencyKey
     ? normalizeMoneyIdempotencyKey(input.idempotencyKey)
     : null;
   const payloadHash = idempotencyKey
@@ -150,6 +156,7 @@ async function createExpenseImpl(input: ExpenseInput) {
         vendorName: input.vendorName ?? '',
         reference: input.reference ?? '',
         userId: input.userId,
+        fundingIdentity: cashSource === 'TILL' ? undefined : JSON.stringify([cashSource, input.cashHolderId ?? '', input.fundingOwnerId ?? '']),
       })
     : null;
 
@@ -169,8 +176,12 @@ async function createExpenseImpl(input: ExpenseInput) {
       hasFirstPayment && method ? [{ method, amountPence: amountPaid }] : []
     );
 
+    const cashAccountCode = split.cashPence > 0 && cashSource !== 'TILL'
+      ? await ensureFundingAccount(tx, input.businessId, input.storeId, cashSource, input.cashHolderId, input.fundingOwnerId)
+      : ACCOUNT_CODES.cash;
+    if (split.cashPence > 0 && cashSource === 'BUSINESS_CASH') await lockFundingBalance(tx, input.businessId, cashAccountCode, split.cashPence);
     const openShift =
-      split.cashPence > 0
+      split.cashPence > 0 && cashSource === 'TILL'
         ? await getOpenCashShiftForPayment(tx, {
             businessId: input.businessId,
             storeId: input.storeId,
@@ -179,7 +190,7 @@ async function createExpenseImpl(input: ExpenseInput) {
           })
         : null;
 
-    if (split.cashPence > 0 && !openShift) {
+    if (split.cashPence > 0 && cashSource === 'TILL' && !openShift) {
       throw new Error(CASH_EXPENSE_SHIFT_REQUIRED_MSG);
     }
 
@@ -276,12 +287,26 @@ async function createExpenseImpl(input: ExpenseInput) {
       referenceId: updated.id,
       lines: [
         { accountCode: updated.account.code, debitPence: input.amountPence },
-        ...creditCashBankLines(split),
+        ...creditCashBankLines(split).map(line => line?.accountCode === ACCOUNT_CODES.cash ? { ...line, accountCode: cashAccountCode } : line),
         apCredit > 0 ? { accountCode: ACCOUNT_CODES.ap, creditPence: apCredit } : null
       ].filter(Boolean) as JournalLine[],
       prismaClient: tx as any,
     });
 
+    await tx.auditLog.create({ data: {
+      businessId: input.businessId, userId: input.userId,
+      userName: input.actorName ?? 'Unknown', userRole: input.actorRole ?? 'UNKNOWN',
+      action: 'EXPENSE_CREATE', entity: 'Expense', entityId: updated.id,
+      branchId: input.storeId,
+      details: JSON.stringify({
+        amountPence: input.amountPence, amountPaidPence: amountPaid, method,
+        accountId: input.accountId, paymentStatus: status, vendorName: input.vendorName,
+        notes: input.notes, idempotencyKey,
+        cashSource, cashAccountCode,
+        inventoryLossOverride: input.inventoryLossOverride,
+        inventoryLossOverrideReason: input.inventoryLossOverrideReason, sourceAdjustmentId,
+      }),
+    } });
     if (idempotencyKey && payloadHash) {
       await insertMoneyIdempotency(tx, {
         businessId: input.businessId,

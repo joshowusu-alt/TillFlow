@@ -1,11 +1,12 @@
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render } from '@testing-library/react';
+import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 
 let params = new URLSearchParams('');
 vi.mock('next/navigation', () => ({
   useSearchParams: () => params,
 }));
+vi.mock('@/app/actions/money-operation-status', () => ({ checkMoneyOperationStatus: vi.fn() }));
 
 import StableIdempotencyKeyInput, { shouldRotateMoneyOperationKey } from './StableIdempotencyKeyInput';
 
@@ -101,5 +102,75 @@ describe('StableIdempotencyKeyInput', () => {
     cleanup();
     const second = render(<StableIdempotencyKeyInput scope="customer-receipt:sale1" />);
     expect(keyOf(second.container)).toBe(key1);
+  });
+
+  it('refuses an offline submit without retiring the operation identity', () => {
+    vi.stubGlobal('navigator', { onLine: false });
+    try {
+      const view = render(<form><StableIdempotencyKeyInput scope="customer-receipt:sale1" /></form>);
+      const original = keyOf(view.container);
+      expect(fireEvent.submit(view.container.querySelector('form')!)).toBe(false);
+      expect(view.getByRole('alert')).toHaveTextContent('This attempt was not sent');
+      expect(keyOf(view.container)).toBe(original);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('restores unfinished fields and the operation key after a remount', async () => {
+    const renderForm = () => render(<form><StableIdempotencyKeyInput scope="customer-receipt:invoice1" draftOwner="actor:branch" />
+      <input name="amount" defaultValue="" /><input name="reference" defaultValue="" /></form>);
+    const first = renderForm();
+    const original = keyOf(first.container);
+    fireEvent.change(first.container.querySelector('[name="amount"]')!, { target: { value: '48.00' } });
+    fireEvent.change(first.container.querySelector('[name="reference"]')!, { target: { value: 'RCPT-1' } });
+    fireEvent.submit(first.container.querySelector('form')!);
+    cleanup();
+    const next = renderForm();
+    await waitFor(() => {
+      expect(keyOf(next.container)).toBe(original);
+      expect(next.container.querySelector('[name="amount"]')).toHaveValue('48.00');
+      expect(next.container.querySelector('[name="reference"]')).toHaveValue('RCPT-1');
+    });
+    expect(next.getByRole('button', { name: 'Check status' })).toBeVisible();
+  });
+
+  it('does not retire a newer operation when an older success page is revisited', () => {
+    const first = render(<form><StableIdempotencyKeyInput scope="expense-payment:exp1" /></form>);
+    const oldKey = keyOf(first.container);
+    fireEvent.submit(first.container.querySelector('form')!);
+    cleanup();
+    params = new URLSearchParams(`paid=exp1&pay=pay1&op=${oldKey}`);
+    const second = render(<form><StableIdempotencyKeyInput scope="expense-payment:exp1" /></form>);
+    const newKey = keyOf(second.container);
+    expect(newKey).not.toBe(oldKey);
+    fireEvent.submit(second.container.querySelector('form')!);
+    cleanup();
+    const retry = render(<form><StableIdempotencyKeyInput scope="expense-payment:exp1" /></form>);
+    expect(keyOf(retry.container)).toBe(newKey);
+  });
+
+  it('restores controlled payment method and its conditional funding fields', async () => {
+    function Form() {
+      const [method, setMethod] = React.useState('TRANSFER');
+      const [source, setSource] = React.useState('TILL');
+      return <form><StableIdempotencyKeyInput scope="expense-payment:controlled" draftOwner="actor:branch" />
+        <select name="method" value={method} onChange={event => setMethod(event.target.value)}>
+          <option value="TRANSFER">Transfer</option><option value="CASH">Cash</option>
+        </select>
+        {method === 'CASH' && <select name="cashSource" value={source} onChange={event => setSource(event.target.value)}>
+          <option value="TILL">Till</option><option value="OWNER_LOAN">Owner loan</option>
+        </select>}
+        {method === 'CASH' && source === 'OWNER_LOAN' && <input name="fundingOwnerId" />}
+      </form>;
+    }
+    const first = render(<Form />);
+    fireEvent.change(first.container.querySelector('[name="method"]')!, { target: { value: 'CASH' } });
+    fireEvent.change(first.container.querySelector('[name="cashSource"]')!, { target: { value: 'OWNER_LOAN' } });
+    fireEvent.change(first.container.querySelector('[name="fundingOwnerId"]')!, { target: { value: 'owner-1' } });
+    fireEvent.submit(first.container.querySelector('form')!);
+    cleanup();
+    const retry = render(<Form />);
+    await waitFor(() => expect(retry.container.querySelector('[name="fundingOwnerId"]')).toHaveValue('owner-1'));
   });
 });

@@ -53,7 +53,8 @@ describe('cashier My Sales access', () => {
     expect(receiptPage).toContain("user.role === 'CASHIER' && invoice.cashierUserId !== user.id");
     expect(receiptPage).toContain("user.role !== 'CASHIER' && !isReturned");
     expect(read('app/(protected)/sales/[id]/page.tsx')).toContain("user.role === 'CASHIER' ? { cashierUserId: user.id }");
-    expect(read('app/actions/payments.ts')).toContain("user.role === 'CASHIER' ? { cashierUserId: user.id }");
+    const customerReceipt = read('app/actions/payments.ts').split('export async function recordSupplierPaymentAction')[0];
+    expect(customerReceipt).toMatch(/withBusinessContext\(\['MANAGER', 'OWNER'\]\)[\s\S]*await recordCustomerPayment\(/);
     expect(returnsAction).toContain("requireSelectedStoreContext(['MANAGER', 'OWNER'], sourceInvoice.storeId)");
   });
 

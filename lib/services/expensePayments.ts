@@ -18,6 +18,7 @@ import {
   sumAmountPence,
 } from './money-idempotency';
 import { reserveNextDocumentNumber } from './document-numbers';
+import { ensureFundingAccount, lockFundingBalance, type PurchaseCashSource } from './purchase-funding';
 import {
   assertNoOverpayment,
   remainingBalancePence,
@@ -35,6 +36,11 @@ export type ExpensePaymentInput = {
   shiftId?: string | null;
   reference?: string | null;
   idempotencyKey: string;
+  actorRole?: string;
+  actorName?: string | null;
+  cashSource?: PurchaseCashSource;
+  cashHolderId?: string;
+  fundingOwnerId?: string;
 };
 
 export async function recordExpensePayment(input: ExpensePaymentInput) {
@@ -43,6 +49,8 @@ export async function recordExpensePayment(input: ExpensePaymentInput) {
   }
 
   const idempotencyKey = normalizeMoneyIdempotencyKey(input.idempotencyKey);
+  const cashSource = input.cashSource || 'TILL';
+  if (cashSource !== 'TILL' && input.method !== 'CASH') throw new Error('External cash funding is only for cash payments.');
   const payloadHash = buildExpensePaymentPayloadHash({
     businessId: input.businessId,
     expenseId: input.expenseId,
@@ -50,6 +58,7 @@ export async function recordExpensePayment(input: ExpensePaymentInput) {
     amountPence: input.amountPence,
     reference: input.reference ?? '',
     userId: input.userId,
+    fundingIdentity: cashSource === 'TILL' ? undefined : JSON.stringify([cashSource, input.cashHolderId ?? '', input.fundingOwnerId ?? '']),
   });
 
   const existing = await findMoneyIdempotency(prisma as any, input.businessId, idempotencyKey);
@@ -81,6 +90,7 @@ export async function recordExpensePayment(input: ExpensePaymentInput) {
 
   try {
     return await prisma.$transaction(async (tx) => {
+      await lockExpenseForUpdate(tx as any, input.businessId, input.expenseId);
       const existingInTx = await findMoneyIdempotency(tx as any, input.businessId, idempotencyKey);
       if (existingInTx) {
         replayOrConflict(existingInTx, {
@@ -96,8 +106,6 @@ export async function recordExpensePayment(input: ExpensePaymentInput) {
         if (!replayed) throw new Error('Expense payment not found');
         return replayed;
       }
-
-      await lockExpenseForUpdate(tx as any, input.businessId, input.expenseId);
 
       const locked = await tx.expense.findFirst({
         where: { id: input.expenseId, businessId: input.businessId },
@@ -117,8 +125,12 @@ export async function recordExpensePayment(input: ExpensePaymentInput) {
 
       const transactionNumber = await reserveNextDocumentNumber(tx, input.businessId, 'expense_payment');
 
+      const cashAccountCode = input.method === 'CASH' && cashSource !== 'TILL'
+        ? await ensureFundingAccount(tx, input.businessId, input.storeId, cashSource, input.cashHolderId, input.fundingOwnerId)
+        : ACCOUNT_CODES.cash;
+      if (input.method === 'CASH' && cashSource === 'BUSINESS_CASH') await lockFundingBalance(tx, input.businessId, cashAccountCode, input.amountPence);
       const openShift =
-        input.method === 'CASH'
+        input.method === 'CASH' && cashSource === 'TILL'
           ? await getOpenCashShiftForPayment(tx, {
               businessId: input.businessId,
               storeId: input.storeId,
@@ -127,7 +139,7 @@ export async function recordExpensePayment(input: ExpensePaymentInput) {
             })
           : null;
 
-      if (input.method === 'CASH' && !openShift) {
+      if (input.method === 'CASH' && cashSource === 'TILL' && !openShift) {
         throw new Error(CASH_EXPENSE_SHIFT_REQUIRED_MSG);
       }
 
@@ -191,11 +203,19 @@ export async function recordExpensePayment(input: ExpensePaymentInput) {
         referenceId: createdPayment.id,
         lines: [
           { accountCode: ACCOUNT_CODES.ap, debitPence: input.amountPence },
-          ...creditCashBankLines(split),
+          ...creditCashBankLines(split).map(line => line?.accountCode === ACCOUNT_CODES.cash ? { ...line, accountCode: cashAccountCode } : line),
         ].filter(Boolean) as JournalLine[],
         prismaClient: tx as any,
       });
 
+      await tx.auditLog.create({ data: {
+        businessId: input.businessId, userId: input.userId,
+        userName: input.actorName ?? 'Unknown', userRole: input.actorRole ?? 'UNKNOWN',
+        action: 'EXPENSE_PAYMENT', entity: 'ExpensePayment', entityId: createdPayment.id,
+        branchId: input.storeId,
+        details: JSON.stringify({ expenseId: locked.id, amountPence: input.amountPence,
+          method: input.method, shiftId: openShift?.id, idempotencyKey, cashSource, cashAccountCode }),
+      } });
       await insertMoneyIdempotency(tx as any, {
         businessId: input.businessId,
         key: idempotencyKey,

@@ -15,12 +15,14 @@ export function ReconcileForm({
   method,
   storeId,
   systemTotalPence,
+  revision,
   currency,
 }: {
   date: string;
   method: string;
   storeId: string;
   systemTotalPence: number;
+  revision: string;
   currency: string;
 }) {
   const [open, setOpen] = useState(false);
@@ -52,6 +54,8 @@ export function ReconcileForm({
       <input type="hidden" name="date" value={date} />
       <input type="hidden" name="paymentMethod" value={method} />
       <input type="hidden" name="storeId" value={storeId} />
+      <input type="hidden" name="revision" value={revision} />
+      <input type="hidden" name="expectedSystemTotal" value={systemTotalPence} />
       <div>
         <label className="label text-xs">
           Actual Total ({getCurrencySymbol(currency)})
