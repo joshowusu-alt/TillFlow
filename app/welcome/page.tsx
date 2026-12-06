@@ -66,7 +66,7 @@ export default function WelcomePage() {
         <div id="product-proof"><RetailTill /></div>
       </div></section>
       <section id="day" className="retail-inner retail-section">
-        <p className="retail-label">An illustrative shop day · Accra</p>
+        <p className="retail-label">An illustrative business day · Accra</p>
         <h2>From first sale to final count.</h2>
         <div id="stories" className="retail-grid">
           <article><small>08:00 · Open up</small><h3>Count the float.</h3><p>The cashier starts with small notes and coins for the first shoppers.</p></article>

@@ -116,7 +116,7 @@ describe('welcome homepage structure', () => {
 
   it('uses an illustrative retail day and keeps named proof off the public homepage', () => {
     const page = readSource('app/welcome/page.tsx');
-    expect(page).toContain('An illustrative shop day');
+    expect(page).toContain('An illustrative business day');
     expect(page).toContain('<RetailTill');
     expect(page).toContain('assertTillflowWhatsAppConfiguredForProduction');
     expect(page).not.toMatch(/EarlyNamedProof|TrustProofSection|EARLY_NAMED_PROOF/);
