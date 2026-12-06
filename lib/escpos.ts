@@ -23,6 +23,7 @@ type ReceiptData = {
     totalPence: number;
     paymentStatus?: string;
     discountPence?: number;
+    receiptDiscountPence?: number;
     changeDuePence?: number;
   };
   lines: {
@@ -167,14 +168,14 @@ export function buildEscPosReceipt(data: ReceiptData) {
 
   appendCmd(buffer, [0x1b, 0x40]);
   appendCmd(buffer, [0x1b, 0x61, 0x01]);
-  // Native monochrome text after initialization; keep emphasis on for every line.
-  appendCmd(buffer, [0x1b, 0x45, 0x01]);
   if (thermal && data.returnedLabel) appendLine(buffer, sanitize(data.returnedLabel));
+  appendCmd(buffer, [0x1b, 0x45, 0x01]);
   appendLine(buffer, sanitize(data.business.name));
+  if (thermal) appendCmd(buffer, [0x1b, 0x45, 0]);
   appendLine(buffer, sanitize(data.store.name));
   if (data.business.address) appendLine(buffer, sanitize(data.business.address));
   if (data.business.phone) appendLine(buffer, `Tel: ${sanitize(data.business.phone)}`);
-  if (data.business.vatEnabled) {
+  if (data.business.vatEnabled && (!thermal || data.business.vatNumber?.trim())) {
     appendLine(buffer, `VAT: ${sanitize(data.business.vatNumber ?? 'N/A')}`);
   }
   if (data.business.tinNumber) {
@@ -213,7 +214,7 @@ export function buildEscPosReceipt(data: ReceiptData) {
       if (itemWidth > 0) {
         const [first, ...rest] = wrapText(text, itemWidth);
         appendLine(buffer, formatLine(first, amount, width));
-        rest.forEach(row => appendLine(buffer, row));
+        rest.forEach(row => appendLine(buffer, ' '.repeat(line.qtyLabel.length + 3) + row));
       } else {
         wrapText(text, width).forEach(row => appendLine(buffer, row));
         appendLine(buffer, amount);
@@ -224,7 +225,7 @@ export function buildEscPosReceipt(data: ReceiptData) {
     }
 
     const discount = line.displayDiscountPence;
-    if (discount > 0) {
+    if (!thermal && discount > 0) {
       wrapText(`Discount ${formatMoney(discount, data.business.currency)}`, noteWidth).forEach(
         (noteLine) => {
           appendLine(buffer, `    ${noteLine}`);
@@ -236,17 +237,20 @@ export function buildEscPosReceipt(data: ReceiptData) {
   });
 
   appendLine(buffer, '-'.repeat(width));
-  appendLine(
-    buffer,
-    formatLine('Net subtotal', formatMoney(data.invoice.subtotalPence, data.business.currency), width)
-  );
-  if (lineDiscountTotal > 0) {
+  const receiptDiscount = data.invoice.receiptDiscountPence ?? (lineDiscountTotal + (data.invoice.discountPence ?? 0));
+  if (thermal && receiptDiscount > 0) {
+    appendLine(buffer, formatLine('Subtotal', formatMoney(data.invoice.subtotalPence + receiptDiscount, data.business.currency), width));
+    appendLine(buffer, formatLine('Discount', '-' + formatMoney(receiptDiscount, data.business.currency), width));
+  } else {
+    appendLine(buffer, formatLine('Net subtotal', formatMoney(data.invoice.subtotalPence, data.business.currency), width));
+  }
+  if (!thermal && lineDiscountTotal > 0) {
     appendLine(
       buffer,
       formatLine('Discounts applied', formatMoney(lineDiscountTotal, data.business.currency), width)
     );
   }
-  if (data.invoice.discountPence && data.invoice.discountPence > 0) {
+  if (!thermal && data.invoice.discountPence && data.invoice.discountPence > 0) {
     appendLine(
       buffer,
       formatLine('Order discount', formatMoney(data.invoice.discountPence, data.business.currency), width)
@@ -255,8 +259,10 @@ export function buildEscPosReceipt(data: ReceiptData) {
   if (data.business.vatEnabled) {
     appendLine(buffer, formatLine('VAT', formatMoney(data.invoice.vatPence, data.business.currency), width));
   }
+  if (thermal) appendCmd(buffer, [0x1b, 0x45, 1]);
   appendLine(buffer, formatLine('TOTAL', formatMoney(data.invoice.totalPence, data.business.currency), width));
 
+  if (thermal) appendCmd(buffer, [0x1b, 0x45, 0]);
   appendLine(buffer, '-'.repeat(width));
   const cashPaid = data.payments
     .filter((payment) => payment.method === 'CASH')
@@ -303,11 +309,11 @@ export function buildEscPosReceipt(data: ReceiptData) {
     if (qualified) {
       const pending = pendingMomoReceipt({ invoiceStatus: data.invoice.paymentStatus ?? '', payments: momoPayments });
       if (pending.label) {
-        appendLine(buffer, formatLine('MoMo pending', formatMoney(pending.pendingMomoPence, data.business.currency), width));
+        appendLine(buffer, formatLine('MoMo', formatMoney(pending.pendingMomoPence, data.business.currency) + ' (pending)', width));
       }
     }
     for (const payment of momoPayments) {
-      const details = `${payment.network ?? 'MOMO'} ${payment.payerMsisdn ?? ''}`.trim();
+      const details = `${payment.network ?? (thermal ? '' : 'MOMO')} ${payment.payerMsisdn ?? ''}`.trim();
       if (details) appendLine(buffer, `    ${sanitize(details)}`);
       if (payment.reference) appendLine(buffer, `    Ref: ${sanitize(payment.reference)}`);
     }
@@ -321,7 +327,7 @@ export function buildEscPosReceipt(data: ReceiptData) {
 
   appendCmd(buffer, [0x1b, 0x61, 0x01]);
   if (!thermal) appendLine(buffer);
-  appendLine(buffer, 'Thank you for shopping with us.');
+  appendLine(buffer, thermal ? 'Thank you for your business.' : 'Thank you for shopping with us.');
   appendCmd(buffer, [0x1b, 0x45, 0x00]);
   appendCmd(buffer, [0x1d, 0x56, 0x01]);
 

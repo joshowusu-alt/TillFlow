@@ -9,10 +9,11 @@ const receipt = {
 };
 
 describe('ESC/POS receipt payments', () => {
-  it('initializes native black text and keeps emphasis on through the entire receipt', () => {
+  it('emphasizes only the business and total on thermal paper', () => {
     const bytes = buildEscPosReceipt({ ...receipt, payments: [{ method: 'CASH', amountPence: 5000 }] });
     const commands = [];
     let emphasized = false;
+    let boldText = '';
     for (let i = 0; i < bytes.length; i++) {
       if (bytes[i] === 0x1b || bytes[i] === 0x1d) {
         const command = bytes[i + 1];
@@ -22,11 +23,11 @@ describe('ESC/POS receipt payments', () => {
         if (command === 0x45) emphasized = bytes[i + 2] === 1;
         i += length - 1;
       } else if (bytes[i] !== 10) {
-        expect(emphasized).toBe(true);
+        if (emphasized) boldText += String.fromCharCode(bytes[i]);
       }
     }
     expect(commands[0]).toEqual([0x1b, 0x40]);
-    expect(commands.filter(c => c[1] === 0x45)).toEqual([[0x1b, 0x45, 1], [0x1b, 0x45, 0]]);
+    expect(boldText).toMatch(/^Test shopTOTAL +GHS 50\.00$/);
     expect(commands.at(-1)).toEqual([0x1d, 0x56, 1]);
   });
   it.each([
@@ -63,15 +64,14 @@ it('prints compact thermal rows, including wrapped words, modifiers and discount
   expect(text.split('\n').filter(row => /sandwich|wholegrain|Extra tomato|Discount|2 x/.test(row))).toMatchInlineSnapshot(`
     [
       "2 x Long wholegrain    GHS 50.00",
-      "sandwich",
+      "    sandwich",
       "Extra tomato",
-      "    Discount GHS 0.50",
-      "Discounts applied       GHS 0.50",
+      "Discount               -GHS 0.50",
     ]
   `);
   expect(text).not.toContain('DESCRIPTION');
   expect(text).not.toContain('\n\n');
-  expect(text.trimEnd().endsWith('Thank you for shopping with us.')).toBe(true);
+  expect(text.trimEnd().endsWith('Thank you for your business.')).toBe(true);
 });
 
 it('keeps pending mobile money and the return warning distinct on raw thermal slips', () => {
@@ -83,9 +83,9 @@ it('keeps pending mobile money and the return warning distinct on raw thermal sl
     ...receipt, payments, returnedLabel: returned ? 'RETURNED / VOIDED' : null,
     invoice: { ...receipt.invoice, paymentStatus: returned ? 'RETURNED' : 'PART_PAID' },
   }));
-  expect(print(false)).toMatch(/MoMo pending +GHS 12\.00/);
+  expect(print(false)).toMatch(/MoMo +GHS 12\.00 \(pending\)/);
   expect(print(false)).toMatch(/Paid \(MoMo\) +GHS 3\.00/);
   expect(print(false)).toContain('TEST-PENDING');
   expect(print(true)).toContain('RETURNED / VOIDED');
-  expect(print(true)).not.toContain('MoMo pending');
+  expect(print(true)).not.toContain('(pending)');
 });

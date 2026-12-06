@@ -75,7 +75,7 @@ export default function PosMobileCartCheckoutSheet({
       backdropClassName="bg-slate-950/45 backdrop-blur-[1.5px]"
       closeOnBackdrop={dismissible}
       closeOnEscape={dismissible}
-      restoreFocus
+      restoreFocus={false}
       keyboardSafeFooter
       footer={<div className="space-y-2" data-pos-mobile-sheet-footer="true">{phone && view === 'cart' ? cartSummary : summary}{view === 'cart' ? <>{phone ? undo : null}<button type="button" className="btn-primary min-h-12 w-full" onClick={() => setView('payment')}>Continue to payment →</button></> : footer}</div>}
     >

@@ -45,6 +45,9 @@ it('shows what the customer saved on a discounted VAT-inclusive amount line', as
   expect(screen.getByText('Amount GH₵35.00')).toBeVisible();
   expect(screen.getByText('Discount GH₵5.00')).toBeVisible();
   expect(screen.queryByText('Discount GH₵4.34')).toBeNull();
+  // The printed pre-tax subtotal and discount reconcile to the stored net amount.
+  expect(screen.getByText('−GH₵4.34').parentElement).toHaveTextContent('Discount−GH₵4.34');
+  expect(screen.getByText('Subtotal').parentElement).toHaveTextContent('SubtotalGH₵30.43');
 });
 
 it.each([

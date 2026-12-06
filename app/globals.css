@@ -824,14 +824,17 @@ html:has(input:focus, textarea:focus, select:focus) .safe-floating-bottom {
     border-radius: 0;
     overflow: visible;
     overflow-wrap: anywhere;
-    font-size: 11px;
-    line-height: 1.2;
+    font: 400 12px/1.12 Arial, Helvetica, system-ui, sans-serif;
     letter-spacing: normal;
   }
-  .receipt-thermal .receipt-content h1 { font-size: 12px; }
+  .receipt-thermal .receipt-content h1, .receipt-thermal .slip-total span { font-size: 14px; font-weight: 700; }
+  .receipt-thermal .slip-total { text-transform: uppercase; }
+  .receipt-thermal .receipt-content .slip-section { border-top: 1px dashed #777; }
+  .receipt-thermal .slip-item-name { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .25em; }
+  .receipt-thermal .receipt-content .slip-ref, .receipt-thermal .slip-ref * { font-size: 10px; color: #555 !important; -webkit-text-fill-color: #555 !important; }
   .receipt-thermal .slip-omit { display: none; }
   .receipt-thermal .slip-only { display: inline; }
-  .receipt-thermal .slip-details { margin: 1mm 0; gap: 0 1mm; }
+  .receipt-thermal .slip-details { margin: .25mm 0; gap: 0 1mm; }
   .receipt-thermal .slip-meta { display: block; grid-column: 1 / -1; }
   .receipt-thermal .slip-item {
     grid-template-columns: minmax(0, 1fr) auto;
@@ -841,8 +844,9 @@ html:has(input:focus, textarea:focus, select:focus) .safe-floating-bottom {
   }
   .receipt-thermal .slip-item > :last-child,
   .receipt-thermal .slip-money .flex > :last-child { white-space: nowrap; }
-  .receipt-thermal .slip-money { text-align: right; }
-  .receipt-thermal .slip-money .flex { justify-content: flex-end; gap: 2mm; }
+  .receipt-thermal .slip-money { text-align: left; }
+  .receipt-thermal .slip-money .flex, .receipt-thermal .slip-money .slip-row { justify-content: space-between; gap: 1mm; }
+  .receipt-thermal .slip-money .slip-row { display: flex; }
   .receipt-thermal .receipt-content .slip-footer { margin-top: 1mm; }
 
   .receipt-a4 { max-width: 100%; padding: 0; }

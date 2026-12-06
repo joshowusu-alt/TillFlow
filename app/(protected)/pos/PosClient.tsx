@@ -19,7 +19,6 @@ import {
 import { usePosOrderDiscount } from '@/hooks/usePosOrderDiscount';
 import { usePosProductDropdownViewport } from '@/hooks/usePosProductDropdownViewport';
 import { usePosSaleResult } from '@/hooks/usePosSaleResult';
-import { usePosScannerBuffer } from '@/hooks/usePosScannerBuffer';
 import { usePosUndoHistory } from '@/hooks/usePosUndoHistory';
 import { useStagedProductSelection } from '@/hooks/useStagedProductSelection';
 import { getProductBaseUnitId, resolveBarcodeScan } from '@/lib/payments/pos-barcode';
@@ -310,9 +309,8 @@ export default function PosClient({
   } = saleResult;
   const barcodeRef = useRef<HTMLInputElement>(null);
 
-  const [wideTouch, setWideTouch] = useState(false);
+  const [wideTill, setWideTill] = useState(false);
   const [typingSearch, setTypingSearch] = useState(false);
-  const inputSource = useRef<string | null>(null);
 
   const cashRef = useRef<HTMLInputElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
@@ -411,25 +409,16 @@ export default function PosClient({
   }, [productSearch]);
 
   useEffect(() => {
-    const coarse = window.matchMedia?.('(any-pointer: coarse)');
-    const wide = window.matchMedia?.('(min-width: 1024px) and (any-pointer: coarse)');
+    const phone = window.matchMedia?.('(max-width: 767px)');
     const update = () => {
-      setWideTouch(Boolean(wide?.matches));
+      setWideTill(!phone?.matches);
       setTypingSearch(false);
-      if (barcodeRef.current) barcodeRef.current.inputMode = wide?.matches ? 'none' : 'text';
+      if (barcodeRef.current) barcodeRef.current.inputMode = phone?.matches ? 'text' : 'none';
     };
-    const pointer = (event: PointerEvent) => { inputSource.current = event.pointerType || null; };
-    const keyboard = () => { inputSource.current = 'keyboard'; };
     update();
-    if (!coarse?.matches) barcodeRef.current?.focus({ preventScroll: true });
-    wide?.addEventListener?.('change', update);
-    window.addEventListener('pointerdown', pointer, true);
-    window.addEventListener('keydown', keyboard, true);
-    return () => {
-      wide?.removeEventListener?.('change', update);
-      window.removeEventListener('pointerdown', pointer, true);
-      window.removeEventListener('keydown', keyboard, true);
-    };
+    if (!phone?.matches) barcodeRef.current?.focus({ preventScroll: true });
+    phone?.addEventListener?.('change', update);
+    return () => phone?.removeEventListener?.('change', update);
   }, []);
 
   useEffect(() => {
@@ -1333,16 +1322,12 @@ export default function PosClient({
       return;
     }
 
-    const source = inputSource.current;
-    const touchCompletion = source === 'touch' || source === 'pen' ||
-      (source === null && window.matchMedia?.('(any-pointer: coarse)').matches);
     const prepareNextScan = () => {
       setTypingSearch(false);
       const input = barcodeRef.current;
-      if (!input) return;
-      input.inputMode = window.matchMedia?.('(min-width: 1024px) and (any-pointer: coarse)').matches ? 'none' : 'text';
-      if (touchCompletion) input.blur();
-      else input.focus({ preventScroll: true });
+      if (!input || window.matchMedia?.('(max-width: 767px)').matches) return;
+      input.inputMode = 'none';
+      input.focus({ preventScroll: true });
     };
     beginCompletion();
     setAmbiguousFailure(false);
@@ -1771,6 +1756,7 @@ export default function PosClient({
     if (isCompletingSale) return;
     setPhoneCheckoutSheetOpen(false);
     setEditingAmount(null);
+    mobileCartBarRef.current?.focus({ preventScroll: true });
   }, [isCompletingSale]);
 
   useEffect(() => {
@@ -1794,10 +1780,32 @@ export default function PosClient({
     onUndo: handleUndo,
   });
 
-  usePosScannerBuffer({
-    barcodeRef,
-    onScan: handleBarcodeScan,
-  });
+  useEffect(() => {
+    if (!wideTill) return;
+    const resumeScan = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || event.keyCode === 229 ||
+          event.ctrlKey || event.altKey || event.metaKey || event.key === 'Dead' ||
+          (event.key.length !== 1 && event.key !== 'Enter')) return;
+      const neutral = (node: EventTarget | null) =>
+        !node || node === window || node === document || node === document.body || node === document.documentElement;
+      if (!neutral(event.target) || !neutral(document.activeElement) ||
+          document.querySelector('dialog[open], [role="dialog"], [aria-modal="true"]')) return;
+      const input = barcodeRef.current;
+      if (!input || input.disabled || input.readOnly) return;
+      event.preventDefault();
+      input.focus({ preventScroll: true });
+      // Feed the first wedge key through the same key and input handlers as the rest.
+      const handledNatively = input.dispatchEvent(new KeyboardEvent('keydown', {
+        key: event.key, code: event.code, shiftKey: event.shiftKey, bubbles: true, cancelable: true,
+      }));
+      if (handledNatively && event.key.length === 1) {
+        input.setRangeText(event.key, input.selectionStart ?? 0, input.selectionEnd ?? 0, 'end');
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+    };
+    window.addEventListener('keydown', resumeScan);
+    return () => window.removeEventListener('keydown', resumeScan);
+  }, [wideTill]);
 
   // Rotate the online idempotency key when the cashier changes the sale identity.
   // Unchanged retries after an ambiguous failure keep the same key.
@@ -1920,8 +1928,8 @@ export default function PosClient({
             <div ref={productSearchShellRef} className="relative w-full sm:min-w-[200px] sm:flex-1">
               <div className="relative">
                 <input
-                  className={`input text-base sm:text-lg ${wideTouch ? 'pr-28' : 'pr-12'}`}
-                  inputMode={wideTouch && !typingSearch ? 'none' : 'text'}
+                  className={`input text-base sm:text-lg ${wideTill ? 'pr-28' : 'pr-12'}`}
+                  inputMode={wideTill && !typingSearch ? 'none' : 'text'}
                   ref={barcodeRef}
                   value={productSearch}
                   onChange={(event) => {
@@ -1948,7 +1956,7 @@ export default function PosClient({
                   aria-label="Scan barcode or search products"
                   aria-controls="pos-product-results"
                 />
-                {wideTouch && <button type="button" aria-label="Type product search" aria-pressed={typingSearch}
+                {wideTill && <button type="button" aria-label="Type product search" aria-pressed={typingSearch}
                   className="absolute inset-y-0 right-12 min-h-11 min-w-11 rounded-lg border border-slate-300 px-2 font-semibold"
                   onClick={() => {
                     setTypingSearch(true);

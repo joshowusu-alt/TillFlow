@@ -148,19 +148,49 @@ describe('PosClient desktop layout', () => {
   it.each([true, false])('adds a fast scan once (focused=%s)', async focused => {
     render(<PosClient {...baseProps} />);
     const search = screen.getByLabelText('Scan barcode or search products');
-    const target = focused ? search : document.body;
     if (focused) search.focus();
+    else (search as HTMLInputElement).blur();
     for (const [i, key] of [...'12345'].entries()) {
+      const target = document.activeElement!;
       fireEvent.keyDown(target, { key });
-      if (focused) fireEvent.change(search, { target: { value: '12345'.slice(0, i + 1) } });
-      expect(document.querySelector('#pos-product-results')).toBeNull();
+      if (target === search) fireEvent.change(search, { target: { value: '12345'.slice(0, i + 1) } });
+      expect(search).toHaveValue('12345'.slice(0, i + 1));
     }
-    fireEvent.keyDown(target, { key: 'Enter' });
+    fireEvent.keyDown(search, { key: 'Enter' });
     fireEvent.keyDown(search, { key: 'Enter' });
     expect(screen.getByRole('button', { name: 'Remove Coca Cola' })).toBeInTheDocument();
     expect(document.querySelector('[data-pos-payment-amounts]')).toHaveTextContent('GH₵2.50');
     expect(search).toHaveValue('');
     expect(search).toHaveFocus();
+  });
+
+  it('leaves active controls, dialogs, composition and shortcuts alone', () => {
+    render(<PosClient {...baseProps} />);
+    const search = screen.getByLabelText('Scan barcode or search products') as HTMLInputElement;
+    search.blur();
+    for (const tag of ['input', 'select', 'textarea', 'button', 'div']) {
+      const control = document.createElement(tag);
+      if (tag === 'input') control.setAttribute('type', 'checkbox');
+      if (tag === 'div') control.setAttribute('contenteditable', 'true');
+      control.tabIndex = 0;
+      document.body.append(control);
+      control.focus();
+      for (const key of ['a', 'Enter']) {
+        expect(fireEvent.keyDown(control, { key })).toBe(true);
+        expect(control).toHaveFocus();
+      }
+      control.remove();
+    }
+    const dialog = document.createElement('div');
+    dialog.setAttribute('role', 'dialog');
+    document.body.append(dialog);
+    expect(fireEvent.keyDown(window, { key: '5' })).toBe(true);
+    dialog.remove();
+    for (const modifier of ['altKey', 'ctrlKey', 'metaKey', 'isComposing']) {
+      expect(fireEvent.keyDown(window, { key: '5', [modifier]: true })).toBe(true);
+    }
+    expect(search).not.toHaveFocus();
+    expect(search).toHaveValue('');
   });
 
   it('preserves available stock and its warning when a subsequent scan exceeds it', () => {
@@ -590,7 +620,7 @@ describe('PosClient desktop layout', () => {
   });
 
 
-  it('rearms scan mode without focusing on a wide touch till when activation has no pointer history', async () => {
+  it('refocuses a wide touch till in scan mode after checkout', async () => {
     const original = Object.getOwnPropertyDescriptor(window, 'matchMedia');
     mockPhoneViewport(false, true);
     try {
@@ -608,7 +638,7 @@ describe('PosClient desktop layout', () => {
       fireEvent.click(screen.getByTestId('pos-complete-checkout'));
       await screen.findByTestId('pos-sale-complete');
       expect(search).toHaveAttribute('inputmode', 'none');
-      expect(search).not.toHaveFocus();
+      expect(search).toHaveFocus();
     } finally {
       if (original) Object.defineProperty(window, 'matchMedia', original);
       else Reflect.deleteProperty(window, 'matchMedia');
@@ -1041,7 +1071,7 @@ describe('PosClient mobile phase 2 cart bar and sheet', () => {
     expect(screen.getByRole('button', { name: /View cart/i })).toBeInTheDocument();
   });
 
-  it('closes the sheet and restores barcode focus after confirmed success', async () => {
+  it('closes the phone sheet without automatically focusing search after success', async () => {
     mockedCompleteSaleAction.mockResolvedValueOnce({
       success: true,
       data: { receiptId: 'inv-phase2', totalPence: 250, transactionNumber: 'TX-P2' },
@@ -1064,7 +1094,7 @@ describe('PosClient mobile phase 2 cart bar and sheet', () => {
       expect(screen.queryByRole('dialog', { name: /Cart & checkout/i })).not.toBeInTheDocument();
       expect(document.querySelector('[data-pos-mobile-cart-bar="true"]')).toBeNull();
     });
-    expect(screen.getByPlaceholderText(/scan barcode/i)).toHaveFocus();
+    expect(screen.getByPlaceholderText(/scan barcode/i)).not.toHaveFocus();
   });
 
   it('CSS-hides the unified narrow-screen cart bar at desktop widths', async () => {

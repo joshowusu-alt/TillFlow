@@ -12,23 +12,28 @@ async function verify(browser, width, hasTouch, completion) {
     await search.waitFor();
     const type = page.getByRole('button', { name: 'Type product search' });
     const wideTouch = width >= 1024 && hasTouch;
-    assert.equal(await search.getAttribute('inputmode'), wideTouch ? 'none' : 'text');
-    assert.equal(await type.isVisible(), wideTouch);
-    if (width < 1024) {
+    assert.equal(await search.getAttribute('inputmode'), width >= 768 ? 'none' : 'text');
+    assert.equal(await type.isVisible(), width >= 768);
+    assert.equal(await search.evaluate(el => el === document.activeElement), width >= 768);
+    if (width < 768) {
       await search.tap();
       await search.fill('Chek');
       await page.getByRole('button', { name: /^Chek Chek/i }).waitFor();
       return;
     }
-    await search.focus();
+
     await page.keyboard.type('12345');
     await page.keyboard.press('Enter');
     const plate = page.getByRole('button', { name: 'Add plate' });
     if (await plate.isVisible()) await plate.click();
     const remove = page.getByRole('button', { name: /^Remove Chek/ });
-    await remove.waitFor();
+    if (width === 768) {
+      await page.getByRole('button', { name: /View cart/i }).click();
+      await page.getByRole('button', { name: 'Payment', exact: true }).click();
+    }
+    if (width >= 1024) await remove.waitFor();
     const sizes = [];
-    for (const button of [page.getByRole('button', {name:'−', exact:true}), page.getByRole('button', {name:'+', exact:true}), remove]) {
+    for (const button of width < 1024 ? [] : [page.getByRole('button', {name:'−', exact:true}), page.getByRole('button', {name:'+', exact:true}), remove]) {
       const box = await button.boundingBox();
       sizes.push([box.width, box.height]);
       if (wideTouch) assert.ok(box.width >= 44 && box.height >= 44);
@@ -39,7 +44,7 @@ async function verify(browser, width, hasTouch, completion) {
       assert.equal(await search.getAttribute('inputmode'), 'text');
       assert.ok(await search.evaluate(el => el === document.activeElement));
     }
-    const complete = page.getByTestId('pos-complete-checkout');
+    const complete = page.getByTestId(width < 1024 ? 'pos-complete-sheet' : 'pos-complete-checkout');
     if (completion === 'touch') await complete.tap();
     else if (completion === 'keyboard') await complete.press('Enter');
     else await complete.click();
@@ -48,8 +53,20 @@ async function verify(browser, width, hasTouch, completion) {
     assert.equal(sales.length, 1);
     assert.equal(sales[0].lines[0].productId, 'fixture-rice');
     assert.deepEqual(sales[0].payments, [{ method: 'CASH', amountPence: 3500 }]);
-    assert.equal(await search.getAttribute('inputmode'), wideTouch ? 'none' : 'text');
-    assert.equal(await search.evaluate(el => el === document.activeElement), completion !== 'touch');
+    assert.equal(await search.getAttribute('inputmode'), width >= 768 ? 'none' : 'text');
+    assert.ok(await search.evaluate(el => el === document.activeElement));
+    await search.evaluate(el => el.blur());
+    await page.keyboard.type('1');
+    assert.equal(await search.inputValue(), '1');
+    await page.keyboard.type('2345');
+    assert.equal(await search.inputValue(), '12345');
+    await search.evaluate(el => el.blur());
+    await page.keyboard.press('Enter');
+    await plate.click();
+    if (width < 1024) await page.getByRole('button', { name: /View cart/i }).click();
+    await remove.waitFor();
+    assert.equal(await page.locator('.pos-cart-quantity input').first().inputValue(), '1');
+    assert.equal((await page.evaluate(() => window.fixturePending())).length, 1);
     console.log({width, hasTouch, completion, sizes});
   } finally { await context.close(); }
 }
@@ -59,6 +76,8 @@ async function verify(browser, width, hasTouch, completion) {
   try {
     for (const completion of ['touch','mouse','keyboard']) await verify(browser, 1366, true, completion);
     await verify(browser, 1366, false, 'mouse');
+    await verify(browser, 768, true, 'touch');
+    await verify(browser, 767, true, 'touch');
     await verify(browser, 390, true, 'touch');
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

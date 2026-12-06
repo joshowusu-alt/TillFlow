@@ -172,6 +172,9 @@ export default async function ReceiptPage(props: { params: Promise<{ id: string 
         vatPence: invoice.vatPence,
         totalPence: invoice.totalPence,
         discountPence: invoice.discountPence,
+        // Stored line and promotion discounts are net of VAT; the invoice field is order-only.
+        receiptDiscountPence: invoice.lines.reduce((sum, line) =>
+          sum + line.lineDiscountPence + line.promoDiscountPence, invoice.discountPence ?? 0),
         cashReceivedPence: invoice.cashReceivedPence ?? undefined,
         changeDuePence: invoice.changeDuePence ?? undefined,
         paymentStatus: invoice.paymentStatus,
