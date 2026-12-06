@@ -171,6 +171,7 @@ export default async function ExpensePaymentsPage(
                         </td>
                         <td className="px-3 py-3">
                           <ExpensePaymentForm
+                            actorId={user.id}
                             expenseId={expense.id}
                             storeId={store.id}
                             openTills={openTills}
@@ -237,6 +238,7 @@ export default async function ExpensePaymentsPage(
                     </div>
                     <DataCardActions className="flex-col">
                       <ExpensePaymentForm
+                        actorId={user.id}
                         expenseId={expense.id}
                         storeId={store.id}
                         openTills={openTills}

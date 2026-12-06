@@ -6,7 +6,10 @@ import { prisma } from '@/lib/prisma';
 import { requireBusinessAndOptionalStore } from '@/lib/auth';
 import { formatMoney, formatDate } from '@/lib/format';
 import { recordCustomerPaymentAction } from '@/app/actions/payments';
-import { receivableDocumentBalance } from '@/lib/reports/receivables-balance';
+import { receivableDocumentBalance, receivableCollectionBalance } from '@/lib/reports/receivables-balance';
+import { paymentHistoryFilter, paymentHistoryContains, type PaymentHistorySearch } from '@/lib/reports/payment-history-filter';
+import PaymentHistoryFilters from '@/components/PaymentHistoryFilters';
+import type { Prisma } from '@prisma/client';
 import { summarizeOpenReceivables } from '@/lib/reports/surface-balances';
 import DueDateBadge from '@/components/DueDateBadge';
 import RemainingBalance from '@/components/RemainingBalance';
@@ -36,6 +39,7 @@ const PAYMENT_LABEL: Record<string, string> = {
 type CustomerPaymentRow = {
   id: string;
   method: string;
+  status: string;
   amountPence: number;
   receivedAt: Date;
   reference: string | null;
@@ -91,7 +95,7 @@ function CustomerPaymentList({
                     <td className="px-3 py-2 font-mono text-xs text-ink">{formatRecordNumber('customer_receipt', payment.transactionNumber, payment.id)}</td>
                     <td className="px-3 py-2 text-sm">{payment.salesInvoice.customer?.name ?? 'Walk-in'}</td>
                     <td className="px-3 py-2 font-mono text-xs text-black/60">{formatRecordNumber('invoice', payment.salesInvoice.transactionNumber, payment.salesInvoice.id)}</td>
-                    <td className="px-3 py-2 text-sm">{PAYMENT_LABEL[payment.method] ?? payment.method}</td>
+                    <td className="px-3 py-2 text-sm">{PAYMENT_LABEL[payment.method] ?? payment.method}<br/><span className="text-xs text-muted">{payment.status.replace(/_/g, ' ')}</span></td>
                     <td className="px-3 py-2 text-sm font-semibold tabular-nums">
                       {formatMoney(payment.amountPence, currency)}
                     </td>
@@ -116,6 +120,7 @@ function CustomerPaymentList({
                     <div className="mt-1 text-sm font-semibold text-ink">{payment.salesInvoice.customer?.name ?? 'Walk-in'}</div>
                     <div className="text-xs text-black/50">{PAYMENT_LABEL[payment.method] ?? payment.method} · invoice {formatRecordNumber('invoice', payment.salesInvoice.transactionNumber, payment.salesInvoice.id)}</div>
                     <div className="mt-1 text-xs font-medium text-black/55">{RECEIPT_ORIGIN_LABELS[origin]}</div>
+                    <div className="text-xs text-muted">{payment.status.replace(/_/g, ' ')}</div>
                   </div>
                   <div className="text-sm font-bold tabular-nums">{formatMoney(payment.amountPence, currency)}</div>
                 </div>
@@ -130,7 +135,7 @@ function CustomerPaymentList({
 }
 
 export default async function CustomerReceiptsPage(
-  props: { searchParams?: Promise<{ error?: string; customerId?: string; paid?: string }> }
+  props: { searchParams?: Promise<{ error?: string; customerId?: string; paid?: string } & PaymentHistorySearch> }
 ) {
   const searchParams = await props.searchParams;
   const { business, store, stores, user } = await requireBusinessAndOptionalStore(['MANAGER', 'OWNER']);
@@ -145,15 +150,28 @@ export default async function CustomerReceiptsPage(
     );
   }
   const customerId = searchParams?.customerId?.trim() || undefined;
+  const history = paymentHistoryFilter(searchParams, business.timezone);
+  const historyBranch = stores.find(branch => branch.id === searchParams?.historyBranch)?.id ?? store.id;
+  const paymentFilter: Prisma.SalesPaymentWhereInput = {
+    method: history.method, status: history.status, receivedAt: history.date,
+    ...(history.q ? { OR: [
+      { reference: paymentHistoryContains(history.q) },
+      { transactionNumber: paymentHistoryContains(history.q) },
+      { salesInvoice: { transactionNumber: paymentHistoryContains(history.q) } },
+      { salesInvoice: { customer: { name: paymentHistoryContains(history.q) } } },
+      ...(history.amount !== null ? [{ amountPence: history.amount }] : []),
+    ] } : {}),
+  };
 
   const invoiceFilter = {
     businessId: business.id,
-    storeId: store.id,
+    storeId: historyBranch,
     ...(customerId ? { customerId } : {}),
   };
   const paymentSelect = {
     id: true,
     method: true,
+    status: true,
     amountPence: true,
     receivedAt: true,
     reference: true,
@@ -193,6 +211,7 @@ export default async function CustomerReceiptsPage(
       prisma.salesPayment.findMany({
         where: {
           salesInvoice: invoiceFilter,
+          AND: [paymentFilter],
           ...laterCreditCollectionWhere(),
         },
         select: paymentSelect,
@@ -202,6 +221,7 @@ export default async function CustomerReceiptsPage(
       prisma.salesPayment.findMany({
         where: {
           salesInvoice: invoiceFilter,
+          AND: [paymentFilter],
           ...saleTimeReceiptWhere(),
         },
         select: paymentSelect,
@@ -211,6 +231,7 @@ export default async function CustomerReceiptsPage(
       prisma.salesPayment.findMany({
         where: {
           salesInvoice: invoiceFilter,
+          AND: [paymentFilter],
           ...unclassifiedReceiptWhere(),
         },
         select: paymentSelect,
@@ -236,17 +257,21 @@ export default async function CustomerReceiptsPage(
     .map((invoice) => ({
       ...invoice,
       outstanding: receivableDocumentBalance(invoice).balancePence,
+      collection: receivableCollectionBalance(invoice),
     }))
     .filter((invoice) => invoice.outstanding !== 0);
 
   const totalOutstanding = summarizeOpenReceivables(invoices).outstandingPence;
   const unpaidInvoiceCount = outstandingInvoices.length;
 
-  const renderPaymentForm = (invoiceId: string) => (
+  const renderPaymentForm = (invoiceId: string, collection: ReturnType<typeof receivableCollectionBalance>) => collection.collectablePence <= 0 ? (
+    <p className="text-sm text-muted">No additional amount to collect. Confirm pending payments first.</p>
+  ) : (
     <form action={recordCustomerPaymentAction} className="grid gap-2 md:grid-cols-2">
       <input type="hidden" name="invoiceId" value={invoiceId} />
       <input type="hidden" name="storeId" value={store.id} />
       <StableIdempotencyKeyInput
+        draftOwner={`${user.id}:${store.id}`}
         scope={`customer-receipt:${invoiceId}`}
         rotate={searchParams?.paid === invoiceId}
       />
@@ -268,14 +293,17 @@ export default async function CustomerReceiptsPage(
           className="input"
           name="amount"
           type="number"
-          min={0}
+          min={0.01}
+          max={collection.collectablePence / 100}
+          required
           step="0.01"
           inputMode="decimal"
           placeholder="0.00"
         />
       </div>
       <div className="text-xs text-black/45 md:col-span-2">
-        Enter the amount received. Do not exceed the unpaid balance.
+        {formatMoney(collection.collectablePence, business.currency)} available to collect.
+        {collection.pendingPence > 0 ? ` ${formatMoney(collection.pendingPence, business.currency)} pending confirmation.` : ''}
       </div>
       <div className="md:col-span-2">
         <SubmitButton className="btn-primary w-full text-xs" loadingText="Recording…">Record customer payment</SubmitButton>
@@ -340,7 +368,7 @@ export default async function CustomerReceiptsPage(
           <div className="mt-2 text-xl font-bold tabular-nums text-ink">{unpaidInvoiceCount.toLocaleString()}</div>
         </div>
         <div className="rounded-2xl border border-slate-200/80 bg-white px-4 py-3 shadow-card max-lg:col-span-2">
-          <div className="text-xs font-semibold uppercase tracking-[0.14em] text-black/45">Recent collections</div>
+          <div className="text-xs font-semibold uppercase tracking-[0.14em] text-black/45">Collections shown</div>
           <div className="mt-2 text-xl font-bold tabular-nums text-ink">{laterCollections.length.toLocaleString()}</div>
         </div>
       </section>
@@ -397,7 +425,7 @@ export default async function CustomerReceiptsPage(
                           />
                         </td>
                         <td className="px-3 py-3">
-                          {renderPaymentForm(invoice.id)}
+                          {renderPaymentForm(invoice.id, invoice.collection)}
                         </td>
                       </tr>
                     );
@@ -470,7 +498,7 @@ export default async function CustomerReceiptsPage(
                         <DueDateBadge dueDate={invoice.dueDate} now={now} noneLabel="No due date" />
                       </div>
                       <div className="mt-3 border-t border-black/5 pt-3">
-                        {renderPaymentForm(invoice.id)}
+                        {renderPaymentForm(invoice.id, invoice.collection)}
                       </div>
                     </div>
                   );
@@ -483,6 +511,8 @@ export default async function CustomerReceiptsPage(
 
       <section className="card p-5 sm:p-6">
         <h2 className="text-lg font-display font-semibold">Recent customer collections</h2>
+        <PaymentHistoryFilters search={searchParams} branches={stores} currentBranch={historyBranch} scopeName="customerId" scopeId={customerId} customer />
+        <p className="text-xs text-muted">Showing up to 20 matching records per payment history section. Narrow the dates to find older payments.</p>
         <p className="mt-1 text-sm text-black/50">
           Later credit collections only ({RECEIPT_ORIGIN_LABELS[RECEIPT_ORIGIN.LATER_CREDIT_COLLECTION]}).
           Walk-in cash and other sale-time payments are listed separately below.

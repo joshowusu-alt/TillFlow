@@ -8,7 +8,7 @@ const {
   reserveNextDocumentNumberMock,
 } = vi.hoisted(() => ({
   prismaMock: {
-    account: { findFirst: vi.fn() },
+    account: { findFirst: vi.fn(), upsert: vi.fn() },
     store: { findFirst: vi.fn() },
     user: { findFirst: vi.fn() },
     till: { findFirst: vi.fn() },
@@ -18,6 +18,7 @@ const {
     expensePayment: { create: vi.fn(), findFirst: vi.fn(), findMany: vi.fn() },
     moneyIdempotency: { findUnique: vi.fn(), create: vi.fn() },
     cashDrawerEntry: { findFirst: vi.fn() },
+    auditLog: { create: vi.fn() },
     $transaction: vi.fn(),
   },
   postJournalEntryMock: vi.fn(),
@@ -147,6 +148,39 @@ describe('expense cash drawer linkage', () => {
       };
     });
     prismaMock.cashDrawerEntry.findFirst.mockResolvedValue(null);
+  });
+
+  it('replays an unpaid expense without creating a second liability', async () => {
+    const input = {
+      ...baseExpenseInput, paymentStatus: 'UNPAID' as const,
+      amountPaidPence: 0, method: null, idempotencyKey: 'unpaid-retry',
+    };
+    await createExpense(input);
+    const marker = prismaMock.moneyIdempotency.create.mock.calls[0][0].data;
+    prismaMock.moneyIdempotency.findUnique.mockResolvedValue(marker);
+    const result = await createExpense(input);
+    expect(result.id).toBe(expenseId);
+    expect(prismaMock.expense.create).toHaveBeenCalledTimes(1);
+    expect(postJournalEntryMock).toHaveBeenCalledTimes(1);
+    expect(prismaMock.auditLog.create).toHaveBeenCalledTimes(1);
+    expect(recordCashDrawerEntryTxMock).not.toHaveBeenCalled();
+  });
+
+  it('posts owner-funded expenses to an owner liability, without touching a drawer', async () => {
+    await createExpense({ ...baseExpenseInput, cashSource: 'OWNER_LOAN',
+      fundingOwnerId: userId, tillId: undefined, actorRole: 'OWNER', idempotencyKey: 'owner-expense' });
+    expect(recordCashDrawerEntryTxMock).not.toHaveBeenCalled();
+    expect(postJournalEntryMock).toHaveBeenCalledWith(expect.objectContaining({
+      lines: expect.arrayContaining([{ accountCode: `2300.OWNER.${userId}`, creditPence: 50000 }]),
+    }));
+    expect(prismaMock.auditLog.create).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not finish an expense command if the transactional audit write fails', async () => {
+    prismaMock.auditLog.create.mockRejectedValueOnce(new Error('Audit unavailable'));
+    await expect(createExpense({ ...baseExpenseInput, idempotencyKey: 'audit-failure' })).rejects.toThrow('Audit unavailable');
+    expect(prismaMock.moneyIdempotency.create).not.toHaveBeenCalled();
+    expect(prismaMock.$transaction).toHaveBeenCalledTimes(1);
   });
 
   it('uses the explicit Till 3 OPEN shift when the user also has Till 1 open', async () => {

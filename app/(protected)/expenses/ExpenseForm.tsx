@@ -1,9 +1,11 @@
 'use client';
 
 import { useMemo, useState } from 'react';
+import { isRedirectError } from 'next/dist/client/components/redirect-error';
 import FormError from '@/components/FormError';
 import SubmitButton from '@/components/SubmitButton';
 import StableIdempotencyKeyInput from '@/components/StableIdempotencyKeyInput';
+import SupplierCashSourceFields from '@/components/SupplierCashSourceFields';
 import RemainingBalance from '@/components/RemainingBalance';
 import { createExpenseAction } from '@/app/actions/expenses';
 import {
@@ -34,6 +36,7 @@ export default function ExpenseForm({
   sourceAdjustmentId,
   storeId,
   actorRole,
+  actorId,
 }: {
   businessId: string;
   currency: string;
@@ -45,11 +48,14 @@ export default function ExpenseForm({
   sourceAdjustmentId?: string;
   storeId: string;
   actorRole: string;
+  actorId: string;
 }) {
+  const [submitError, setSubmitError] = useState<string>();
   const [amount, setAmount] = useState('');
   const [paymentStatus, setPaymentStatus] = useState<'PAID' | 'PART_PAID' | 'UNPAID'>('PAID');
   const [amountPaid, setAmountPaid] = useState('');
   const [method, setMethod] = useState('CASH');
+  const [cashSource, setCashSource] = useState('TILL');
   // Default to the ordinary operating-expenses account. Inventory loss (5100)
   // is posted automatically from stock adjustments and must be chosen on
   // purpose, never land as the pre-selected category.
@@ -69,7 +75,7 @@ export default function ExpenseForm({
   const remaining = remainingBalancePence(amountPence, paidPence);
   const showPaymentDetails = paymentStatus !== 'UNPAID';
   const showPaidField = paymentStatus === 'PART_PAID';
-  const showTill = showPaymentDetails && method === 'CASH';
+  const showTill = showPaymentDetails && method === 'CASH' && cashSource === 'TILL';
 
   const statusHint = useMemo(() => {
     if (paymentStatus === 'UNPAID') return 'Nothing is paid yet. Remaining equals the full amount.';
@@ -77,20 +83,38 @@ export default function ExpenseForm({
     return 'Enter the amount paid so far. Remaining is calculated for you.';
   }, [paymentStatus]);
 
+  async function saveExpense(data: FormData) {
+    setSubmitError(undefined);
+    let result;
+    try {
+      result = await createExpenseAction(data);
+    } catch (error) {
+      // Let Next handle authentication and branch-selection redirects.
+      if (isRedirectError(error)) throw error;
+      setSubmitError('The response was interrupted. Check status before retrying with the same details.');
+      return;
+    }
+    if (!result.success) {
+      window.location.assign(`/expenses?error=${encodeURIComponent(result.error)}`);
+      return;
+    }
+    window.location.assign(result.data.redirectTo);
+  }
+
   return (
-    <form action={createExpenseAction} className="grid gap-4 md:grid-cols-4" encType="multipart/form-data">
-      <StableIdempotencyKeyInput scope={`expense-create:${businessId}`} rotate={recorded} />
+    <form action={saveExpense} onReset={event => event.preventDefault()} className="grid gap-4 md:grid-cols-4" encType="multipart/form-data">
+      <StableIdempotencyKeyInput scope={`expense-create:${businessId}`} rotate={recorded} draftOwner={`${actorId}:${storeId}`} />
       <input type="hidden" name="storeId" value={storeId} />
       <input type="hidden" name="useSimple" value={detailedCategories ? 'false' : 'true'} />
       {sourceAdjustmentId ? <input type="hidden" name="sourceAdjustmentId" value={sourceAdjustmentId} /> : null}
       <div className="md:col-span-4">
-        <FormError error={error} />
+        <FormError error={submitError ?? error} />
       </div>
 
-      <div className="md:col-span-4 rounded-xl border border-amber-100 bg-amber-50/80 px-3 py-2 text-xs text-amber-900">
+      {isInventoryLoss && <div className="md:col-span-4 rounded-xl border border-amber-100 bg-amber-50/80 px-3 py-2 text-xs text-amber-900">
         Inventory loss from stock adjustments is posted automatically. Do not record it again on
         account {INVENTORY_LOSS_ACCOUNT_CODE} unless authorised.
-      </div>
+      </div>}
 
       <div className="md:col-span-4 border-t border-black/8 pt-3">
         <div className="text-[11px] font-semibold uppercase tracking-[0.2em] text-black/40">
@@ -256,6 +280,7 @@ export default function ExpenseForm({
               <option value="MOBILE_MONEY">Mobile Money</option>
             </select>
           </div>
+          {method === 'CASH' && <SupplierCashSourceFields storeId={storeId} source={cashSource} onSource={setCashSource} />}
           {showTill ? (
             <div>
               <label className="label">Till (cash from this drawer)</label>
@@ -283,11 +308,9 @@ export default function ExpenseForm({
         </>
       ) : null}
 
-      <div className="md:col-span-4 border-t border-black/8 pt-3">
-        <div className="text-[11px] font-semibold uppercase tracking-[0.2em] text-black/40">
-          Optional supporting details
-        </div>
-      </div>
+      <details className="md:col-span-4 border-t border-black/8 pt-3" open={Boolean(sourceAdjustmentId)}>
+      <summary className="min-h-11 cursor-pointer py-3 text-sm font-semibold">Optional supporting details</summary>
+      <div className="grid gap-3 md:grid-cols-4">
       {!sourceAdjustmentId ? (
         <div>
           <label className="label">Linked stock adjustment (optional)</label>
@@ -319,8 +342,12 @@ export default function ExpenseForm({
         <input className="input" name="notes" placeholder="Optional notes" />
         <p className="mt-1 text-xs text-black/60">Describe what the expense was for so the owner can recognise it in the Income Statement.</p>
       </div>
-      <div className="md:col-span-4">
-        <SubmitButton className="btn-primary" loadingText="Recording…">
+      </div>
+      </details>
+      <div data-money-save-bar className="md:col-span-4 sticky bottom-[var(--mobile-bottom-nav-height)] z-30 space-y-2 bg-white p-2 md:static">
+        {amountPence <= 0 && <p className="text-xs text-muted">Enter an expense amount to save.</p>}
+        {showTill && !openShifts.length && <p className="text-xs text-muted">Open a till or choose a different funding source.</p>}
+        <SubmitButton className="btn-primary min-h-11 w-full md:w-auto" loadingText="Recording…" disabled={amountPence <= 0 || (showTill && !openShifts.length)}>
           Record expense
         </SubmitButton>
       </div>

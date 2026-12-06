@@ -452,6 +452,7 @@ export default async function PurchaseInvoicePage(
             <h3 className="text-sm font-semibold">Record a payment</h3>
             <div className="mt-3">
               <SupplierPaymentForm
+                actorId={user.id}
                 invoiceId={invoice.id}
                 returnTo={`/purchases/${invoice.id}`}
                 today={today}

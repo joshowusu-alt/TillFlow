@@ -3,7 +3,7 @@ import { formatBusinessLocalDateKey } from '@/lib/notifications/utils';
 /** Live receipt totals; a saved daily comparison is evidence, not a frozen total. */
 export function buildPaymentReconciliationRows(
   payments: { method: string; amountPence: number; receivedAt: Date; salesInvoice: { storeId: string } }[],
-  saved: { id: string; storeId: string; date: Date; paymentMethod: string; systemTotalPence: number; actualTotalPence: number | null; status: string }[],
+  saved: { id: string; storeId: string; date: Date; paymentMethod: string; systemTotalPence: number; actualTotalPence: number | null; status: string; updatedAt?: Date }[],
   timezone: string,
 ) {
   const totals = new Map<string, number>();
@@ -25,6 +25,7 @@ export function buildPaymentReconciliationRows(
       storeId, date, method, systemTotalPence, actualTotalPence, variancePence,
       status: actualTotalPence === null ? 'PENDING' : record?.systemTotalPence !== systemTotalPence ? 'REVIEW_REQUIRED' : variancePence === 0 ? 'RECONCILED' : 'DISCREPANCY',
       id: record?.id ?? null,
+      revision: record?.updatedAt?.toISOString() ?? '',
     };
   }).sort((a, b) => b.date.localeCompare(a.date) || a.method.localeCompare(b.method) || a.storeId.localeCompare(b.storeId));
 }

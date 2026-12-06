@@ -36,18 +36,18 @@ function parsePayments(formData: FormData): PaymentInput[] {
 export async function recordCustomerPaymentAction(formData: FormData): Promise<void> {
   return formAction(async () => {
     const requestedStoreId = formString(formData, 'storeId');
-    const { businessId, user } = await withBusinessContext();
+    const { businessId, user } = await withBusinessContext(['MANAGER', 'OWNER']);
 
     const invoiceId = formString(formData, 'invoiceId');
     const invoice = await prisma.salesInvoice.findFirst({
-      where: { id: invoiceId, businessId, ...(user.role === 'CASHIER' ? { cashierUserId: user.id } : {}) },
+      where: { id: invoiceId, businessId },
       select: { storeId: true },
     });
     if (!invoice) {
       throw new Error('Invoice not found');
     }
     const storeId = assertRequestedStoreMatchesSource(requestedStoreId, invoice.storeId);
-    await requireSelectedStoreContext(undefined, storeId);
+    await requireSelectedStoreContext(['MANAGER', 'OWNER'], storeId);
 
     const payments = parsePayments(formData);
     const idempotencyKey = formString(formData, 'idempotencyKey');
@@ -55,7 +55,7 @@ export async function recordCustomerPaymentAction(formData: FormData): Promise<v
       throw new Error('This payment form is out of date. Refresh the page or reopen the payment form, then try again.');
     }
 
-    await recordCustomerPayment(businessId, invoiceId, payments, user.id, { idempotencyKey });
+    await recordCustomerPayment(businessId, invoiceId, payments, user.id, { idempotencyKey, actorRole: user.role, actorName: user.name });
     revalidateTag('reports');
     revalidateOwnerDashboardCache();
     const marker = await prisma.moneyIdempotency.findFirst({
@@ -69,7 +69,7 @@ export async function recordCustomerPaymentAction(formData: FormData): Promise<v
       paymentId = null;
     }
     const returnTo = formString(formData, 'returnTo') || '/payments/customer-receipts';
-    redirect(paymentIntentRedirect(returnTo, invoiceId, paymentId));
+    redirect(paymentIntentRedirect(returnTo, invoiceId, paymentId, idempotencyKey));
   }, '/payments/customer-receipts');
 }
 
@@ -125,6 +125,6 @@ export async function recordSupplierPaymentAction(formData: FormData): Promise<v
         (payment: { id: string; idempotencyKey?: string | null }) => payment.idempotencyKey === idempotencyKey,
       )?.id ?? null;
     const returnTo = formString(formData, 'returnTo') || '/payments/supplier-payments';
-    redirect(paymentIntentRedirect(returnTo, invoiceId, paymentId));
+    redirect(paymentIntentRedirect(returnTo, invoiceId, paymentId, idempotencyKey));
   }, '/payments/supplier-payments');
 }

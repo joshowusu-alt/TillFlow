@@ -1,4 +1,4 @@
-import { receivableDocumentBalance, type ReceivableDocument } from './receivables-balance';
+import { receivableCollectionBalance, type ReceivableDocument } from './receivables-balance';
 
 type CustomerDocument = ReceivableDocument & {
   customer: { id: string; name: string } | null;
@@ -12,8 +12,13 @@ export function reconcileCustomerDebt(invoices: CustomerDocument[]) {
   let unlinkedDuePence = 0;
   let unlinkedExcessPence = 0;
   let unlinkedInvoiceCount = 0;
+  let pendingPence = 0;
+  let collectablePence = 0;
   for (const invoice of invoices) {
-    const { balancePence } = receivableDocumentBalance(invoice);
+    const balance = receivableCollectionBalance(invoice);
+    const { balancePence } = balance;
+    pendingPence += balance.pendingPence;
+    collectablePence += balance.collectablePence;
     if (invoice.customer) {
       const account = accounts.get(invoice.customer.id) ?? { ...invoice.customer, balancePence: 0 };
       account.balancePence += balancePence;
@@ -34,6 +39,7 @@ export function reconcileCustomerDebt(invoices: CustomerDocument[]) {
     accounts: accountRows, customerBalancePence, customerDuePence, customerCreditPence,
     customerInvoiceDuePence, customerExcessPence,
     unlinkedDuePence, unlinkedExcessPence, unlinkedInvoiceCount,
+    pendingPence, collectablePence,
     documentBalancePence: customerBalancePence + unlinkedDuePence - unlinkedExcessPence,
   };
 }

@@ -277,6 +277,7 @@ export default async function CardTransferReconciliationPage(
                             method={row.method}
                             storeId={row.storeId}
                             systemTotalPence={row.systemTotalPence}
+                            revision={row.revision}
                             currency={business.currency}
                           />
                         ) : (
@@ -373,6 +374,7 @@ export default async function CardTransferReconciliationPage(
                           method={row.method}
                           storeId={row.storeId}
                           systemTotalPence={row.systemTotalPence}
+                          revision={row.revision}
                           currency={business.currency}
                         />
                       ) : (

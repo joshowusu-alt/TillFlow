@@ -13,9 +13,10 @@ type Props = {
   type: 'customer' | 'supplier';
   returnTo: string;
   storeId?: string;
+  actorId?: string;
 };
 
-export default function InlinePaymentForm({ invoiceId, outstandingPence, currency, type, returnTo, storeId }: Props) {
+export default function InlinePaymentForm({ invoiceId, outstandingPence, currency, type, returnTo, storeId, actorId }: Props) {
   const [open, setOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);
@@ -51,6 +52,7 @@ export default function InlinePaymentForm({ invoiceId, outstandingPence, currenc
       {storeId ? <input type="hidden" name="storeId" value={storeId} /> : null}
       <input type="hidden" name="returnTo" value={returnTo} />
       <StableIdempotencyKeyInput
+        draftOwner={actorId ? `${actorId}:${storeId}` : undefined}
         scope={type === 'customer' ? `customer-receipt:${invoiceId}` : `supplier-payment:${invoiceId}`}
       />
       <select name="paymentMethod" className="input min-h-11 text-base w-full sm:w-32" defaultValue="CASH">
@@ -64,6 +66,8 @@ export default function InlinePaymentForm({ invoiceId, outstandingPence, currenc
         type="number"
         step="0.01"
         min="0.01"
+        max={outstanding}
+        required
         defaultValue={outstanding}
         className="input min-h-11 text-base w-full sm:w-32"
         placeholder="Amt"

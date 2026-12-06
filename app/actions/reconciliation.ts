@@ -28,6 +28,7 @@ export type ReconciliationRow = {
   variancePence: number | null;
   status: string;
   id: string | null;
+  revision: string;
 };
 
 export type ReconciliationTransaction = {
@@ -120,6 +121,8 @@ export async function reconcilePaymentAction(formData: FormData): Promise<void> 
     const storeId = formString(formData, 'storeId');
     const actualTotalPence = formPence(formData, 'actualTotal');
     const notes = formOptionalString(formData, 'notes');
+    const revision = formString(formData, 'revision');
+    const expectedSystemTotal = formString(formData, 'expectedSystemTotal');
 
     if (!dateStr || !paymentMethod || !storeId) {
       return err('Missing required fields');
@@ -140,8 +143,10 @@ export async function reconcilePaymentAction(formData: FormData): Promise<void> 
     if (!store) return err('Branch not found');
     const dayEndExclusive = localDateInstant(dateStr, 'endExclusive', zone) ?? date;
 
-    // Calculate system total for that date/method/store
-    const payments = await prisma.salesPayment.findMany({
+    if (!formData.has('revision') || !expectedSystemTotal || !Number.isSafeInteger(Number(expectedSystemTotal))) return err('Refresh this reconciliation before saving.');
+    if (revision && !Number.isFinite(new Date(revision).getTime())) return err('Refresh this reconciliation before saving.');
+    await prisma.$transaction(async tx => {
+    const payments = await tx.salesPayment.findMany({
       where: {
         method: paymentMethod,
         status: 'CONFIRMED',
@@ -154,41 +159,41 @@ export async function reconcilePaymentAction(formData: FormData): Promise<void> 
       select: { amountPence: true },
     });
     const systemTotalPence = payments.reduce((sum, p) => sum + p.amountPence, 0);
+    if (systemTotalPence !== Number(expectedSystemTotal)) throw new Error('Receipt totals changed. Refresh and review before saving.');
 
     const variancePence = actualTotalPence - systemTotalPence;
     const status = variancePence === 0 ? 'RECONCILED' : 'DISCREPANCY';
 
-    await prisma.paymentReconciliation.upsert({
-      where: {
-        businessId_storeId_date_paymentMethod: {
-          businessId,
-          storeId,
-          date,
-          paymentMethod,
+    const identity = { businessId, storeId, date, paymentMethod };
+    const before = await tx.paymentReconciliation.findUnique({ where: { businessId_storeId_date_paymentMethod: identity } });
+    if ((before?.updatedAt.toISOString() ?? '') !== revision) throw new Error('Reconciliation changed. Refresh and review before saving.');
+    const data = {
+        systemTotalPence,
+        actualTotalPence,
+        variancePence,
+        status,
+        reconciledByUserId: user.id,
+        reconciledAt: new Date(),
+        notes,
+    };
+    let id: string;
+    if (before) {
+      const changed = await tx.paymentReconciliation.updateMany({
+        where: { ...identity, updatedAt: before.updatedAt }, data: {
+          ...data, updatedAt: new Date(Math.max(Date.now(), before.updatedAt.getTime() + 1)),
         },
-      },
-      create: {
-        businessId,
-        storeId,
-        date,
-        paymentMethod,
-        systemTotalPence,
-        actualTotalPence,
-        variancePence,
-        status,
-        reconciledByUserId: user.id,
-        reconciledAt: new Date(),
-        notes,
-      },
-      update: {
-        systemTotalPence,
-        actualTotalPence,
-        variancePence,
-        status,
-        reconciledByUserId: user.id,
-        reconciledAt: new Date(),
-        notes,
-      },
+      });
+      if (!changed.count) throw new Error('Reconciliation changed. Refresh and review before saving.');
+      id = before.id;
+    } else {
+      const created = await tx.paymentReconciliation.create({ data: { ...identity, ...data } });
+      id = created.id;
+    }
+    await tx.auditLog.create({ data: {
+      businessId, userId: user.id, userName: user.name ?? 'Unknown', userRole: user.role,
+      action: 'PAYMENT_RECONCILE', entity: 'PaymentReconciliation', entityId: id, branchId: storeId,
+      beforeState: before ? JSON.stringify(before) : null, afterState: JSON.stringify(data), reason: notes,
+    } });
     });
 
     revalidatePath('/payments/reconciliation/card-transfer');

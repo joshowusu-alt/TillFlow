@@ -15,6 +15,9 @@ import SelectOperationalStoreNotice from '@/components/SelectOperationalStoreNot
 import EffectiveStoreBanner from '@/components/EffectiveStoreBanner';
 import { formatRecordNumber } from '@/lib/ui/document-label';
 import { measureServerOperation, PERFORMANCE_THRESHOLDS_MS } from '@/lib/observability';
+import { paymentHistoryFilter, paymentHistoryContains, type PaymentHistorySearch } from '@/lib/reports/payment-history-filter';
+import PaymentHistoryFilters from '@/components/PaymentHistoryFilters';
+import type { Prisma } from '@prisma/client';
 
 const PAYMENT_LABEL: Record<string, string> = {
   CASH: 'Cash',
@@ -23,7 +26,7 @@ const PAYMENT_LABEL: Record<string, string> = {
   MOBILE_MONEY: 'Mobile Money (MoMo)',
 };
 
-export default async function SupplierPaymentsPage(props: { searchParams?: Promise<{ error?: string; supplierId?: string }> }) {
+export default async function SupplierPaymentsPage(props: { searchParams?: Promise<{ error?: string; supplierId?: string } & PaymentHistorySearch> }) {
   const searchParams = await props.searchParams;
   const { business, store, stores, user } = await requireBusinessAndOptionalStore(['MANAGER', 'OWNER']);
   if (!business) return <div className="card p-6">Seed data missing.</div>;
@@ -38,6 +41,18 @@ export default async function SupplierPaymentsPage(props: { searchParams?: Promi
   }
 
   const supplierId = searchParams?.supplierId?.trim() || undefined;
+  const history = paymentHistoryFilter(searchParams, business.timezone);
+  const historyBranch = stores.find(branch => branch.id === searchParams?.historyBranch)?.id ?? store.id;
+  const paymentFilter: Prisma.PurchasePaymentWhereInput = {
+    method: history.method, paidAt: history.date,
+    ...(history.q ? { OR: [
+      { reference: paymentHistoryContains(history.q) },
+      { transactionNumber: paymentHistoryContains(history.q) },
+      { purchaseInvoice: { transactionNumber: paymentHistoryContains(history.q) } },
+      { purchaseInvoice: { supplier: { name: paymentHistoryContains(history.q) } } },
+      ...(history.amount !== null ? [{ amountPence: history.amount }] : []),
+    ] } : {}),
+  };
   const today = new Date().toISOString().slice(0, 10);
 
   const [invoices, recentPayments, linkedSupplier, openShifts] = await measureServerOperation(
@@ -69,9 +84,10 @@ export default async function SupplierPaymentsPage(props: { searchParams?: Promi
         where: {
           purchaseInvoice: {
             businessId: business.id,
-            storeId: store.id,
+            storeId: historyBranch,
             ...(supplierId ? { supplierId } : {}),
-          }
+          },
+          AND: [paymentFilter],
         },
         select: {
           id: true,
@@ -79,6 +95,8 @@ export default async function SupplierPaymentsPage(props: { searchParams?: Promi
           amountPence: true,
           paidAt: true,
           notes: true,
+          reference: true,
+          transactionNumber: true,
           recordedBy: { select: { name: true } },
           purchaseInvoice: {
             select: { id: true, transactionNumber: true, storeId: true, supplier: { select: { name: true } } }
@@ -123,7 +141,7 @@ export default async function SupplierPaymentsPage(props: { searchParams?: Promi
   const unpaidPurchaseCount = outstandingInvoices.length;
 
   // Last payment for the supplier summary header
-  const lastPaymentAt = recentPayments.length > 0 ? recentPayments[0].paidAt : null;
+  const lastPaymentAt = recentPayments.length > 0 && !history.q && !history.method && !searchParams?.from && !searchParams?.to && historyBranch === store.id ? recentPayments[0].paidAt : null;
 
   const openTills = openShifts.map((shift) => ({
     tillId: shift.tillId,
@@ -133,6 +151,7 @@ export default async function SupplierPaymentsPage(props: { searchParams?: Promi
 
   const renderPaymentAction = (invoice: (typeof outstandingInvoices)[number]) => (
     <SupplierPaymentDialog
+      actorId={user.id}
       invoiceId={invoice.id}
       purchaseNumber={formatRecordNumber('purchase', invoice.transactionNumber, invoice.id)}
       supplierName={invoice.supplier?.name ?? 'Supplier not set'}
@@ -203,7 +222,7 @@ export default async function SupplierPaymentsPage(props: { searchParams?: Promi
           <div className="mt-2 text-xl font-bold tabular-nums text-ink">{unpaidPurchaseCount.toLocaleString()}</div>
         </div>
         <div className="rounded-2xl border border-slate-200/80 bg-white px-4 py-3 shadow-card max-lg:col-span-2">
-          <div className="text-xs font-semibold uppercase tracking-[0.14em] text-black/45">Recent payments</div>
+          <div className="text-xs font-semibold uppercase tracking-[0.14em] text-black/45">Payments shown</div>
           <div className="mt-2 text-xl font-bold tabular-nums text-ink">{recentPayments.length.toLocaleString()}</div>
         </div>
       </section>
@@ -347,7 +366,8 @@ export default async function SupplierPaymentsPage(props: { searchParams?: Promi
 
       <section className="card p-5 sm:p-6">
         <h2 className="text-lg font-display font-semibold">Recent supplier payments</h2>
-        <p className="mt-1 text-sm text-black/50">Payments to suppliers will appear here once recorded.</p>
+        <PaymentHistoryFilters search={searchParams} branches={stores} currentBranch={historyBranch} scopeName="supplierId" scopeId={supplierId} />
+        <p className="mt-1 text-sm text-black/50">Showing up to 20 matching payments. Narrow the dates to find older payments.</p>
         {recentPayments.length > 0 ? (
           <ResponsiveDataTable
             mode="cards"
@@ -378,7 +398,7 @@ export default async function SupplierPaymentsPage(props: { searchParams?: Promi
                           {formatMoney(payment.amountPence, business.currency)}
                         </td>
                         <td className="px-3 py-2 text-xs text-black/60">
-                          {payment.notes ?? '—'}
+                          {payment.transactionNumber ?? '—'} · {payment.reference ?? '—'} · {payment.notes ?? '—'}
                         </td>
                         <td className="px-3 py-2 text-xs text-black/60">
                           {payment.recordedBy?.name ?? '—'}
@@ -398,6 +418,7 @@ export default async function SupplierPaymentsPage(props: { searchParams?: Promi
                         <div className="text-xs text-black/50">{formatDate(payment.paidAt)}</div>
                         <div className="text-sm font-medium">{payment.purchaseInvoice.supplier?.name ?? 'Supplier not set'}</div>
                         <div className="text-xs text-black/50">{PAYMENT_LABEL[payment.method] ?? payment.method}</div>
+                        <div className="text-xs text-muted">{payment.transactionNumber ?? '—'} · {payment.reference ?? '—'}</div>
                       </div>
                       <div className="text-sm font-semibold tabular-nums">{formatMoney(payment.amountPence, business.currency)}</div>
                     </div>

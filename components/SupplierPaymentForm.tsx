@@ -22,6 +22,7 @@ type Props = {
   openTills?: OpenTillOption[];
   storeId?: string;
   storeName?: string;
+  actorId?: string;
 };
 
 /**
@@ -37,6 +38,7 @@ export default function SupplierPaymentForm({
   openTills = [],
   storeId,
   storeName,
+  actorId,
 }: Props) {
   const [method, setMethod] = useState('CASH');
   const [cashSource, setCashSource] = useState('TILL');
@@ -49,7 +51,7 @@ export default function SupplierPaymentForm({
           This payment will be recorded in {storeName}.
         </p>
       ) : null}
-      <StableIdempotencyKeyInput scope={`supplier-payment:${invoiceId}`} />
+      <StableIdempotencyKeyInput scope={`supplier-payment:${invoiceId}`} draftOwner={actorId ? `${actorId}:${storeId}` : undefined} />
       {returnTo ? <input type="hidden" name="returnTo" value={returnTo} /> : null}
       <div>
         <div className="text-xs font-medium text-black/50">Payment method</div>
@@ -89,7 +91,8 @@ export default function SupplierPaymentForm({
           className="input"
           name="amount"
           type="number"
-          min={0}
+          min={0.01}
+          required
           step="0.01"
           inputMode="decimal"
           placeholder={amountPlaceholder}
@@ -116,8 +119,9 @@ export default function SupplierPaymentForm({
       <div className="text-xs text-black/45 md:col-span-2 sm:col-span-2 lg:col-span-4">
         Enter the amount paid. Do not exceed the amount owed.
       </div>
-      <div className="flex items-end md:col-span-2 sm:col-span-2 lg:col-span-4">
-        <SubmitButton className="btn-primary w-full text-xs sm:w-auto sm:text-sm" loadingText="Recording…">
+      <div data-money-save-bar className="space-y-2 md:col-span-2 sm:col-span-2 lg:col-span-4 sticky bottom-[var(--mobile-bottom-nav-height)] bg-white p-2 md:static">
+        {method === 'CASH' && cashSource === 'TILL' && !openTills.length && <p className="text-xs text-muted">Open a till or choose another funding source.</p>}
+        <SubmitButton className="btn-primary min-h-11 w-full text-sm sm:w-auto" loadingText="Recording…" disabled={method === 'CASH' && cashSource === 'TILL' && !openTills.length}>
           Record payment
         </SubmitButton>
       </div>

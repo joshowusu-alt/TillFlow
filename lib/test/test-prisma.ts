@@ -59,7 +59,9 @@ export function generatedClientDatasource(cwd = process.cwd()): GeneratedClientD
  * returning false, so a Production URL can never be silently "skipped past".
  */
 export function canRunLivePostgresTests(env: NodeJS.ProcessEnv = process.env): boolean {
-  const prepared = prepareTestDatabaseEnv(env, { requirePostgres: false });
+  const prepared = prepareTestDatabaseEnv(env, {
+    requirePostgres: env.TILLFLOW_INCLUDE_PG_TESTS === '1' || env.TILLFLOW_REQUIRE_ISOLATED_PREVIEW === '1',
+  });
   return prepared.identity.kind === 'postgres';
 }
 
